@@ -27,21 +27,47 @@ async function searchVK(q) {
   });
 }
 async function searchRutube(q) {
-  const params = new URLSearchParams({ query: q, page: "1", limit: "20" });
-  const response = await fetch("https://rutube.ru/api/search/video/?" + params, {
-    headers: { accept: "application/json, text/plain, */*", "user-agent": "Mozilla/5.0 (compatible; NaydiReshenie/1.0)", referer: "https://rutube.ru/" },
-  });
-  if (!response.ok) throw new Error("RUTUBE search HTTP " + response.status);
-  const payload = await response.json();
-  const candidates = [
-    payload?.results,
-    payload?.data?.results,
-    payload?.data?.items,
-    payload?.items,
-    payload?.data,
-    Array.isArray(payload) ? payload : null,
-  ].filter(Array.isArray);
-  const items = candidates.find((list) => list.length > 0) || candidates[0] || [];
+  const attempts = [
+    { params: { query: q, page: "1", limit: "20" }, label: "limit=20" },
+    { params: { query: q, page: "1" }, label: "without-limit" },
+  ];
+  const headers = {
+    accept: "application/json, text/plain, */*",
+    "accept-language": "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7",
+    "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    referer: "https://rutube.ru/",
+    origin: "https://rutube.ru",
+  };
+  const diagnostics = [];
+  let payload = null;
+  let items = [];
+  let responseStatus = 0;
+  for (const attempt of attempts) {
+    const params = new URLSearchParams(attempt.params);
+    const response = await fetch("https://rutube.ru/api/search/video/?" + params, { headers });
+    responseStatus = response.status;
+    if (!response.ok) {
+      diagnostics.push({ attempt: attempt.label, httpStatus: response.status, error: "HTTP " + response.status });
+      continue;
+    }
+    payload = await response.json();
+    const candidates = [
+      payload?.results,
+      payload?.data?.results,
+      payload?.data?.items,
+      payload?.items,
+      payload?.data,
+      Array.isArray(payload) ? payload : null,
+    ].filter(Array.isArray);
+    items = candidates.find((list) => list.length > 0) || candidates[0] || [];
+    diagnostics.push({
+      attempt: attempt.label,
+      httpStatus: response.status,
+      count: Number(payload?.count || 0),
+      rawCount: items.length,
+    });
+    if (items.length) break;
+  }
   const normalized = items.map((entry) => {
     const item = entry?.object || (typeof entry?.video === "object" ? entry.video : entry);
     const id = first(item?.id, item?.video_id, item?.videoId, entry?.id, entry?.video?.id, entry?.object?.id);
@@ -60,11 +86,12 @@ async function searchRutube(q) {
     };
   }).filter(Boolean);
   normalized.diagnostics = {
-    httpStatus: response.status,
-    payloadKeys: payload && typeof payload === "object" && !Array.isArray(payload) ? Object.keys(payload).slice(0, 20) : ["array"],
+    httpStatus: responseStatus,
+    payloadKeys: payload && typeof payload === "object" && !Array.isArray(payload) ? Object.keys(payload).slice(0, 20) : [],
     rawCount: items.length,
     parsedCount: normalized.length,
     sampleItemKeys: items[0] && typeof items[0] === "object" ? Object.keys(items[0]).slice(0, 20) : [],
+    attempts: diagnostics,
   };
   return normalized;
 }
