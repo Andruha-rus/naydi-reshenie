@@ -1,7 +1,8 @@
 {
   "name": "Найди решение",
   "short_name": "Найди решение",
-  "start_url": "/",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#faf6ee",
   "theme_color": "#20231d",
