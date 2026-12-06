@@ -50,7 +50,7 @@ async function searchIndexedVideos(q, provider) {
     const durationMatch = (description + " " + title).match(/(?:длительность|duration)\s*:?\s*(\d{1,2}):(\d{2})(?::(\d{2}))?/i);
     const duration = durationMatch ? (durationMatch[3] ? Number(durationMatch[1]) * 3600 + Number(durationMatch[2]) * 60 + Number(durationMatch[3]) : Number(durationMatch[1]) * 60 + Number(durationMatch[2])) : 0;
     if (provider === "rutube" && duration > 180) return;
-    if (provider === "rutube" && duration === 0 && !/shorts/i.test(title + " " + description) && !/rutube\.ru\/shorts\//i.test(canonical)) return;
+
     output.push({
       source: config.source,
       priority: provider === "vk" ? 0 : provider === "rutube" ? 1 : provider === "dzen" ? 2 : provider === "ok" ? 3 : provider === "yappy" ? 4 : provider === "youtube" ? 5 : 6,
@@ -106,6 +106,33 @@ async function searchIndexedVideos(q, provider) {
         for (const match of matches) addResult(match[2], match[1]);
       }
     } catch { }
+  }
+  if (provider === "rutube" && output.length) {
+    const checked = await Promise.allSettled(output.slice(0, 10).map(async item => {
+      const match = item.url.match(/\/(?:video|shorts)\/([^/]+)/i);
+      if (!match) return null;
+      const id = match[1];
+      const optionsUrl = "https://rutube.ru/api/play/options/" + encodeURIComponent(id) + "/?no_404=true&referer=https%253A%252F%252Frutube.ru&pver=v2";
+      const response = await fetch(optionsUrl, {
+        headers: { accept: "application/json", "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36", referer: "https://rutube.ru/" },
+        signal: AbortSignal.timeout(3000),
+      });
+      if (!response.ok) return null;
+      const meta = await response.json();
+      const duration = Number(meta.duration || meta.duration_sec || (meta.duration_ms ? meta.duration_ms / 1000 : 0));
+      if (duration > 180) return null;
+      if (!duration && !/shorts/i.test(item.title + " " + item.description) && !/rutube\.ru\/shorts\//i.test(item.url)) return null;
+      return {
+        ...item,
+        title: clean(meta.title || item.title),
+        author: clean(meta.author?.name || meta.author || item.author),
+        thumbnail: meta.thumbnail_url || item.thumbnail,
+        duration,
+        url: "https://rutube.ru/shorts/" + id + "/",
+        embedUrl: "https://rutube.ru/play/embed/" + id + "/",
+      };
+    }));
+    return checked.filter(result => result.status === "fulfilled" && result.value).map(result => result.value).slice(0, 10);
   }
   return output.slice(0, 10);
 }
