@@ -252,7 +252,7 @@ async function searchRutube(q) {
   ];
   const headers = {
     accept: "application/json",
-    "user-agent": "0W-Tube/1.0 Android",
+    "user-agent": "0W-Tube/0.7.9 Android",
   };
   const diagnostics = [];
   let payload = null, items = [], responseStatus = 0;
