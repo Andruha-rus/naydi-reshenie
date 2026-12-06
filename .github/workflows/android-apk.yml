@@ -70,11 +70,11 @@ jobs:
           if (!response.ok) throw new Error("Search API HTTP " + response.status);
           const data = await response.json();
           if (!Array.isArray(data.results)) throw new Error("Search API did not return results[]");
-          const counts = Object.fromEntries(["VK Видео", "RUTUBE", "Instagram", "YouTube"].map(source => [source, data.results.filter(item => item.source === source).length]));
+          const counts = Object.fromEntries(["VK Клипы", "RUTUBE", "Instagram", "YouTube"].map(source => [source, data.results.filter(item => item.source === source).length]));
           console.log("Live search counts:", JSON.stringify(counts));
           console.log("Failed sources:", JSON.stringify(data.failedSources || []));
           console.log("Search diagnostics:", JSON.stringify(data.sourceDiagnostics || {}));
-          if (!data.results.some(item => item.source === "VK Видео")) {
+          if (!data.results.some(item => item.source === "VK Клипы")) {
             throw new Error("VK returned no short videos for the smoke-test query. Check anonymous VK session/API response.");
           }
           NODE
