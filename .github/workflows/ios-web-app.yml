@@ -1,3 +1,4 @@
+# Retry Pages deployment after enabling GitHub Pages
 name: Publish iPhone web app
 
 on:
