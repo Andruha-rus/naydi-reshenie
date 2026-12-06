@@ -143,28 +143,16 @@ function normalizeVkWebVideo(video) {
 
 async function searchVK(q) {
   let token = "";
-  try { token = await getVkAnonymousToken(); } catch (error) {
+  try {
+    token = await getVkAnonymousToken();
+  } catch (error) {
     const fallback = await searchIndexedVideos(q, "vk");
     fallback.diagnostics = { anonymousSessionError: String(error?.message || error), fallbackCount: fallback.length };
     return fallback;
   }
-  const params = new URLSearchParams({
-    v: VK_WEB_API_VERSION,
-    client_id: VK_WEB_CLIENT_ID,
-    count: "30",
-    q,
-    content_type: "video",
-    access_token: token,
-  });
-  const address = "https://api.vkvideo.ru/method/catalog.getVideoSearchWeb2?" + params;
-  let response;
-  try { response = await vkWebJson(address, undefined, token); } catch (error) {
-    const fallback = await searchIndexedVideos(q, "vk");
-    fallback.diagnostics = { anonymousApiError: String(error?.message || error), fallbackCount: fallback.length };
-    return fallback;
-  }
   const collected = [];
   const seen = new Set();
+  const queryDiagnostics = [];
   const addPage = (page) => {
     const shortVideos = Array.isArray(page?.videos) ? page.videos : [];
     const catalogVideos = Array.isArray(page?.catalog_videos) ? page.catalog_videos : [];
@@ -176,30 +164,42 @@ async function searchVK(q) {
       collected.push(item);
     }
   };
-  addPage(response);
-  let section = response?.section || response?.catalog?.sections?.[0] || null;
-  for (let page = 0; page < 1 && section?.id && section?.next_from; page++) {
-    const next = await vkWebJson(
-      "https://api.vkvideo.ru/method/catalog.getSection?v=" + VK_WEB_API_VERSION + "&client_id=" + VK_WEB_CLIENT_ID,
-      { section_id: section.id, start_from: section.next_from },
-      token
-    );
-    addPage(next);
-    section = next?.section || null;
+  const contentTypes = ["clip", "short_video", "video"];
+  const responses = await Promise.allSettled(contentTypes.map(async (contentType) => {
+    const params = new URLSearchParams({
+      v: VK_WEB_API_VERSION,
+      client_id: VK_WEB_CLIENT_ID,
+      count: "30",
+      q,
+      content_type: contentType,
+      access_token: token,
+    });
+    const address = "https://api.vkvideo.ru/method/catalog.getVideoSearchWeb2?" + params;
+    return { contentType, data: await vkWebJson(address, undefined, token) };
+  }));
+  for (let i = 0; i < responses.length; i++) {
+    const outcome = responses[i];
+    if (outcome.status === "rejected") {
+      queryDiagnostics.push({ contentType: contentTypes[i], error: String(outcome.reason?.message || outcome.reason) });
+      continue;
+    }
+    const page = outcome.value.data;
+    const before = collected.length;
+    addPage(page);
+    queryDiagnostics.push({
+      contentType: outcome.value.contentType,
+      responseKeys: Object.keys(page || {}).slice(0, 25),
+      videosCount: Array.isArray(page?.videos) ? page.videos.length : 0,
+      catalogVideosCount: Array.isArray(page?.catalog_videos) ? page.catalog_videos.length : 0,
+      normalizedShortCount: collected.length - before,
+    });
   }
-  const diagnostics = {
-    responseKeys: Object.keys(response || {}).slice(0, 30),
-    catalogVideosCount: Array.isArray(response?.catalog_videos) ? response.catalog_videos.length : null,
-    firstWrapperKeys: response?.catalog_videos?.[0] ? Object.keys(response.catalog_videos[0]) : [],
-    firstVideoKeys: response?.catalog_videos?.[0]?.video ? Object.keys(response.catalog_videos[0].video).slice(0, 30) : [],
-    rawDurations: (response?.catalog_videos || []).slice(0, 12).map(x => Number(x?.video?.duration || 0)),
-    videosCount: Array.isArray(response?.videos) ? response.videos.length : 0,
-    shortVideoTypes: (response?.videos || []).slice(0, 15).map(video => ({ type: video?.type || "", duration: Number(video?.duration || 0), hasShortInfo: Boolean(video?.short_video_info) })),
-    normalizedShortCount: collected.length,
-  };
-  if (collected.length) { collected.diagnostics = diagnostics; return collected; }
+  if (collected.length) {
+    collected.diagnostics = { queryDiagnostics, normalizedShortCount: collected.length };
+    return collected;
+  }
   const fallback = await searchIndexedVideos(q, "vk");
-  fallback.diagnostics = { ...diagnostics, fallbackCount: fallback.length };
+  fallback.diagnostics = { queryDiagnostics, fallbackCount: fallback.length };
   return fallback;
 }
 
