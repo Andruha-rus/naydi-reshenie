@@ -61,7 +61,7 @@ async function searchIndexedVideos(q, provider) {
     const url = "https://www.bing.com/search?" + new URLSearchParams({ format: "rss", q: searchQuery, count: "20" });
     const response = await fetch(url, {
       headers: { accept: "application/rss+xml, application/xml, text/xml, */*", "user-agent": "Mozilla/5.0 (compatible; NaydiReshenie/1.0; +https://naydi-reshenie.vercel.app)" },
-      signal: AbortSignal.timeout(6000),
+      signal: AbortSignal.timeout(4000),
     });
     if (response.ok) {
       const xml = await response.text();
@@ -75,7 +75,7 @@ async function searchIndexedVideos(q, provider) {
       const url = "https://html.duckduckgo.com/html/?" + new URLSearchParams({ q: searchQuery });
       const response = await fetch(url, {
         headers: { accept: "text/html,application/xhtml+xml", "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36" },
-        signal: AbortSignal.timeout(7000),
+        signal: AbortSignal.timeout(5000),
       });
       if (response.ok) {
         const html = await response.text();
@@ -262,7 +262,7 @@ async function searchRutube(q) {
   let payload = null, items = [], responseStatus = 0;
   for (const attempt of attempts) {
     const params = new URLSearchParams(attempt.params);
-    const response = await fetch("https://rutube.ru/api/search/video/?" + params, { headers, signal: AbortSignal.timeout(6000) });
+    const response = await fetch("https://rutube.ru/api/search/video/?" + params, { headers, signal: AbortSignal.timeout(4000) });
     responseStatus = response.status;
     if (!response.ok) { diagnostics.push({ attempt: attempt.label, httpStatus: response.status }); continue; }
     payload = await response.json();
@@ -294,7 +294,7 @@ async function searchRutube(q) {
   if (!normalized.length) {
     try {
       const feedUrl = "https://rutube.ru/api/feeds/shorts/?" + new URLSearchParams({ page: "1", limit: "30" });
-      const feedResponse = await fetch(feedUrl, { headers, signal: AbortSignal.timeout(5000) });
+      const feedResponse = await fetch(feedUrl, { headers, signal: AbortSignal.timeout(4000) });
       let feedCount = 0;
       let feedParsed = 0;
       let feedKeys = [];
@@ -306,10 +306,11 @@ async function searchRutube(q) {
         let feedItems = feedLists.find(list => list.length > 0) || feedLists[0] || [];
         const resources = (feedPayload?.tabs || []).flatMap(tab => tab?.resources || []).filter(resource => resource?.url);
         resourceUrls = resources.slice(0, 3).map(resource => resource.url);
+        var feedTabInfo = (feedPayload?.tabs || []).slice(0, 5).map(tab => ({ keys: Object.keys(tab || {}), name: tab?.name || "", resourceType: Array.isArray(tab?.resources) ? "array" : typeof tab?.resources, resourceCount: Array.isArray(tab?.resources) ? tab.resources.length : 0 }));
         if (!feedItems.length && resources.length) {
           const resourceResponses = await Promise.allSettled(resources.slice(0, 2).map(async resource => {
             const resourceUrl = new URL(resource.url, "https://rutube.ru").href;
-            const response = await fetch(resourceUrl, { headers, signal: AbortSignal.timeout(5000) });
+            const response = await fetch(resourceUrl, { headers, signal: AbortSignal.timeout(4000) });
             if (!response.ok) throw new Error("Shorts resource HTTP " + response.status);
             return response.json();
           }));
@@ -347,9 +348,44 @@ async function searchRutube(q) {
         }
         feedParsed = normalized.length;
       }
-      diagnostics.push({ attempt: "shorts-feed-fallback", httpStatus: feedResponse.status, payloadKeys: feedKeys, resources: resourceUrls, rawCount: feedCount, parsedCount: feedParsed });
+      diagnostics.push({ attempt: "shorts-feed-fallback", httpStatus: feedResponse.status, payloadKeys: feedKeys, tabs: feedTabInfo || [], resources: resourceUrls, rawCount: feedCount, parsedCount: feedParsed });
     } catch (error) {
       diagnostics.push({ attempt: "shorts-feed-fallback", error: String(error?.message || error) });
+    }
+  }
+  if (!normalized.length) {
+    try {
+      const pageUrl = "https://rutube.ru/search/?" + new URLSearchParams({ query: q });
+      const pageResponse = await fetch(pageUrl, {
+        headers: { accept: "text/html,application/xhtml+xml", "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36", referer: "https://rutube.ru/" },
+        signal: AbortSignal.timeout(4000),
+      });
+      let pageMatches = 0;
+      if (pageResponse.ok) {
+        const html = await pageResponse.text();
+        const matches = [...html.matchAll(/<a\b[^>]*href=["']([^"']*\/shorts\/[^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi)];
+        pageMatches = matches.length;
+        const terms = q.toLocaleLowerCase("ru").split(/\s+/).filter(term => term.length >= 3);
+        for (const match of matches) {
+          const href = match[1];
+          const idMatch = href.match(/\/shorts\/([^/?#]+)/i);
+          if (!idMatch) continue;
+          const titleText = stripHtml(match[2]);
+          const imageAlt = match[2].match(/<img[^>]+alt=["']([^"']+)["']/i)?.[1] || "";
+          const title = clean(titleText || imageAlt || "RUTUBE Shorts");
+          if (terms.length && !terms.some(term => title.toLocaleLowerCase("ru").includes(term))) continue;
+          const image = match[2].match(/<img[^>]+src=["']([^"']+)["']/i)?.[1] || "";
+          normalized.push({
+            source: "RUTUBE", priority: 1, title, author: "RUTUBE",
+            thumbnail: image, publishedAt: "", duration: 0,
+            url: "https://rutube.ru/shorts/" + idMatch[1] + "/",
+            embedUrl: "https://rutube.ru/play/embed/" + idMatch[1] + "/",
+          });
+        }
+      }
+      diagnostics.push({ attempt: "shorts-search-page-fallback", httpStatus: pageResponse.status, matchedAnchors: pageMatches, parsedCount: normalized.length });
+    } catch (error) {
+      diagnostics.push({ attempt: "shorts-search-page-fallback", error: String(error?.message || error) });
     }
   }
   if (!normalized.length) {
