@@ -68,7 +68,11 @@ async function searchIndexedVideos(q, provider) {
       ...(provider === "rutube" ? { duration } : {}),
       url: canonical,
       ...(provider === "vk" && canonical.match(/\/clip(-?\d+)_([0-9]+)/i) ? { embedUrl: "https://vk.com/video_ext.php?oid=" + canonical.match(/\/clip(-?\d+)_([0-9]+)/i)[1] + "&id=" + canonical.match(/\/clip(-?\d+)_([0-9]+)/i)[2] + "&hd=2" } : {}),
-      ...(provider === "youtube" && canonical.match(/\/shorts\/([a-zA-Z0-9_-]+)/) ? { embedUrl: "https://www.youtube-nocookie.com/embed/" + canonical.match(/\/shorts\/([a-zA-Z0-9_-]+)/)[1] } : {}),
+      ...(provider === "youtube" && canonical.match(/\/(?:shorts|watch)\/([a-zA-Z0-9_-]+)/) ? { embedUrl: "https://www.youtube-nocookie.com/embed/" + canonical.match(/\/(?:shorts|watch)\/([a-zA-Z0-9_-]+)/)[1] } : {}),
+      ...(provider === "ok" && canonical.match(/\/video\/(\d+)/) ? { embedUrl: "https://ok.ru/videoembed/" + canonical.match(/\/video\/(\d+)/)[1] } : {}),
+      ...(provider === "tiktok" && canonical.match(/\/video\/(\d+)/) ? { embedUrl: "https://www.tiktok.com/player/v1/" + canonical.match(/\/video\/(\d+)/)[1] } : {}),
+      ...(provider === "instagram" && canonical.match(/\/reel\/([a-zA-Z0-9_-]+)/) ? { embedUrl: "https://www.instagram.com/reel/" + canonical.match(/\/reel\/([a-zA-Z0-9_-]+)/)[1] + "/embed/" } : {}),
+      ...(provider === "dzen" && canonical.match(/\/(?:video\/watch|shorts)\/([^/?#]+)/) ? { embedUrl: "https://dzen.ru/embed/" + canonical.match(/\/(?:video\/watch|shorts)\/([^/?#]+)/)[1] } : {}),
       description: clean(description).slice(0, 240),
       discovery: "Публичный поисковый индекс",
     });
