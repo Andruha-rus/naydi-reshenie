@@ -445,7 +445,6 @@ async function run(request) {
     results: results.slice(0, 40), configuredSources, failedSources,
     sourceDiagnostics: Object.fromEntries(names.map((name, index) => [name, jobs[index].status === "fulfilled" ? (jobs[index].value.diagnostics || { resultCount: jobs[index].value.length }) : { error: String(jobs[index].reason?.message || jobs[index].reason) }])),
     missingSources: [
-      !process.env.VK_ACCESS_TOKEN ? "VK API напрямую недоступен без пользовательского токена; включён поиск по публичному индексу" : null,
       !process.env.YOUTUBE_API_KEY ? "YouTube API не подключён" : null,
       "Дзен, OK, Yappy и Instagram: публичный поисковый индекс; доступность выдачи зависит от индексации площадкой",
     ].filter(Boolean),
