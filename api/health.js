@@ -4,8 +4,11 @@ export default function handler(req, res) {
     ok: true,
     service: "Найди решение API",
     sources: {
-      vk: Boolean(process.env.VK_ACCESS_TOKEN),
+      vk: true,
+      vkMode: "anonymous public VK Video search",
       rutube: true,
+      instagram: true,
+      instagramMode: "public indexed Reels",
       youtube: Boolean(process.env.YOUTUBE_API_KEY)
     }
   });
