@@ -523,7 +523,8 @@ async function searchPeerTube(q) {
       thumbnail: item.thumbnailPath ? new URL(item.thumbnailPath, "https://" + host).href : "",
       publishedAt: item.publishedAt ? String(item.publishedAt).slice(0, 10) : "",
       duration,
-      url: "https://" + host + "/videos/watch/" + uuid,\n      embedUrl: "https://" + host + "/videos/embed/" + uuid,
+      url: "https://" + host + "/videos/watch/" + uuid,
+      embedUrl: "https://" + host + "/videos/embed/" + uuid,
     };
   }).filter(Boolean);
 }
@@ -542,7 +543,8 @@ async function searchYouTube(q) {
     author: clean(item.snippet?.channelTitle) || "YouTube",
     thumbnail: item.snippet?.thumbnails?.medium?.url || item.snippet?.thumbnails?.default?.url || "",
     publishedAt: item.snippet?.publishedAt ? item.snippet.publishedAt.slice(0, 10) : "",
-    url: "https://www.youtube.com/watch?v=" + encodeURIComponent(item.id?.videoId || ""),\n    embedUrl: "https://www.youtube-nocookie.com/embed/" + encodeURIComponent(item.id?.videoId || ""),
+    url: "https://www.youtube.com/watch?v=" + encodeURIComponent(item.id?.videoId || ""),
+    embedUrl: "https://www.youtube-nocookie.com/embed/" + encodeURIComponent(item.id?.videoId || ""),
   }));
 }
 
