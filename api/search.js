@@ -520,7 +520,7 @@ async function searchPeerTube(q) {
       thumbnail: item.thumbnailPath ? new URL(item.thumbnailPath, "https://" + host).href : "",
       publishedAt: item.publishedAt ? String(item.publishedAt).slice(0, 10) : "",
       duration,
-      url: "https://" + host + "/videos/watch/" + uuid,
+      url: "https://" + host + "/videos/watch/" + uuid,\n      embedUrl: "https://" + host + "/videos/embed/" + uuid,
     };
   }).filter(Boolean);
 }
@@ -539,10 +539,35 @@ async function searchYouTube(q) {
     author: clean(item.snippet?.channelTitle) || "YouTube",
     thumbnail: item.snippet?.thumbnails?.medium?.url || item.snippet?.thumbnails?.default?.url || "",
     publishedAt: item.snippet?.publishedAt ? item.snippet.publishedAt.slice(0, 10) : "",
-    url: "https://www.youtube.com/watch?v=" + encodeURIComponent(item.id?.videoId || ""),
+    url: "https://www.youtube.com/watch?v=" + encodeURIComponent(item.id?.videoId || ""),\n    embedUrl: "https://www.youtube-nocookie.com/embed/" + encodeURIComponent(item.id?.videoId || ""),
   }));
 }
 
+const SEARCH_STOP_WORDS = new Set(["как","что","где","когда","чем","для","или","это","при","над","под","без","про","после","перед","свой","мне","вам","его","ее","их","the","and","for","with","from"]);
+function searchWords(value) {
+  return String(value || "").toLocaleLowerCase("ru").replace(/ё/g,"е").match(/[a-zа-я0-9]{3,}/gi)?.filter(word => !SEARCH_STOP_WORDS.has(word)) || [];
+}
+function wordMatches(queryWord, textWords) {
+  const q = queryWord.toLocaleLowerCase("ru").replace(/ё/g,"е");
+  return textWords.some(word => {
+    const w = word.toLocaleLowerCase("ru").replace(/ё/g,"е");
+    const stem = Math.min(5, q.length, w.length);
+    return w === q || (stem >= 4 && (w.startsWith(q.slice(0,stem)) || q.startsWith(w.slice(0,stem))));
+  });
+}
+function relevanceScore(video, query) {
+  const words = [...new Set(searchWords(query))];
+  if (!words.length) return 0;
+  const titleWords = searchWords(video.title);
+  const descWords = searchWords((video.description || "") + " " + (video.tags || []).join(" "));
+  const matched = words.filter(word => wordMatches(word, titleWords) || wordMatches(word, descWords));
+  const titleHits = words.filter(word => wordMatches(word, titleWords)).length;
+  const phrase = String(video.title || "").toLocaleLowerCase("ru").replace(/ё/g,"е").includes(String(query).toLocaleLowerCase("ru").replace(/ё/g,"е"));
+  const coverage = matched.length / words.length;
+  const minimum = words.length === 1 ? 1 : Math.ceil(words.length * 0.6);
+  if (!phrase && matched.length < minimum) return 0;
+  return Math.min(1, coverage * 0.72 + (titleHits / words.length) * 0.23 + (phrase ? 0.25 : 0));
+}
 async function run(request) {
   if (request.method === "OPTIONS") return json(null, 204);
   if (request.method !== "GET") return json({ results: [], message: "Метод не поддерживается." }, 405);
@@ -550,9 +575,9 @@ async function run(request) {
   if (q.length < 3 || q.length > 160) return json({ results: [], configuredSources: [], message: "Введите запрос длиной от 3 до 160 символов." }, 400);
   const jobs = await Promise.allSettled([searchVK(q), searchRutube(q), searchDzen(q), searchOK(q), searchYappy(q), searchTikTok(q), searchLikee(q), searchSnapchat(q), searchKwai(q), searchTriller(q), searchPeerTube(q), searchYouTube(q), searchInstagram(q)]);
   const names = ["VK Клипы", "RUTUBE", "Дзен", "OK Видео", "Yappy", "TikTok", "Likee", "Snapchat Spotlight", "Kwai", "Triller", "PeerTube", "YouTube", "Instagram Reels"];
-  const results = jobs.flatMap((job) => job.status === "fulfilled" ? job.value : []);
+  const results = jobs.flatMap((job) => job.status === "fulfilled" ? job.value : []).map(video => ({ ...video, relevance: relevanceScore(video, q) })).filter(video => video.relevance > 0).sort((a,b) => b.relevance-a.relevance);
   const failedSources = jobs.flatMap((job, index) => job.status === "rejected" ? [names[index]] : []);
-  results.sort((a, b) => a.priority - b.priority || (Date.parse(b.publishedAt || "") || 0) - (Date.parse(a.publishedAt || "") || 0));
+  results.sort((a, b) => b.relevance - a.relevance || a.priority - b.priority || (Date.parse(b.publishedAt || "") || 0) - (Date.parse(a.publishedAt || "") || 0));
   const rutubeDiag = jobs[1].status === "fulfilled" ? jobs[1].value.diagnostics : { error: String(jobs[1].reason?.message || jobs[1].reason) };
   const configuredSources = ["VK Клипы", "RUTUBE", "Дзен", "OK Видео", "Yappy", "TikTok", "Likee", "Snapchat Spotlight", "Kwai", "Triller", "PeerTube", "YouTube Shorts", "Instagram Reels"];
   return json({
