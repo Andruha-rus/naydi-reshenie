@@ -141,7 +141,12 @@ function normalizeVkWebVideo(video) {
 }
 
 async function searchVK(q) {
-  const token = await getVkAnonymousToken();
+  let token = "";
+  try { token = await getVkAnonymousToken(); } catch (error) {
+    const fallback = await searchIndexedVideos(q, "vk");
+    fallback.diagnostics = { anonymousSessionError: String(error?.message || error), fallbackCount: fallback.length };
+    return fallback;
+  }
   const params = new URLSearchParams({
     v: VK_WEB_API_VERSION,
     client_id: VK_WEB_CLIENT_ID,
@@ -151,7 +156,12 @@ async function searchVK(q) {
     access_token: token,
   });
   const address = "https://api.vkvideo.ru/method/catalog.getVideoSearchWeb2?" + params;
-  let response = await vkWebJson(address, undefined, token);
+  let response;
+  try { response = await vkWebJson(address, undefined, token); } catch (error) {
+    const fallback = await searchIndexedVideos(q, "vk");
+    fallback.diagnostics = { anonymousApiError: String(error?.message || error), fallbackCount: fallback.length };
+    return fallback;
+  }
   const collected = [];
   const seen = new Set();
   const addPage = (page) => {
@@ -175,8 +185,18 @@ async function searchVK(q) {
     addPage(next);
     section = next?.section || null;
   }
-  if (collected.length) return collected;
-  return searchIndexedVideos(q, "vk");
+  const diagnostics = {
+    responseKeys: Object.keys(response || {}).slice(0, 30),
+    catalogVideosCount: Array.isArray(response?.catalog_videos) ? response.catalog_videos.length : null,
+    firstWrapperKeys: response?.catalog_videos?.[0] ? Object.keys(response.catalog_videos[0]) : [],
+    firstVideoKeys: response?.catalog_videos?.[0]?.video ? Object.keys(response.catalog_videos[0].video).slice(0, 30) : [],
+    rawDurations: (response?.catalog_videos || []).slice(0, 12).map(x => Number(x?.video?.duration || 0)),
+    normalizedShortCount: collected.length,
+  };
+  if (collected.length) { collected.diagnostics = diagnostics; return collected; }
+  const fallback = await searchIndexedVideos(q, "vk");
+  fallback.diagnostics = { ...diagnostics, fallbackCount: fallback.length };
+  return fallback;
 }
 
 async function searchRutube(q) {
@@ -274,7 +294,7 @@ async function run(request) {
   if (process.env.YOUTUBE_API_KEY) configuredSources.push("YouTube");
   return json({
     results: results.slice(0, 40), configuredSources, failedSources,
-    sourceDiagnostics: { rutube: rutubeDiag },
+    sourceDiagnostics: { vk: jobs[0].status === "fulfilled" ? jobs[0].value.diagnostics : { error: String(jobs[0].reason?.message || jobs[0].reason) }, rutube: rutubeDiag },
     missingSources: [
       !process.env.VK_ACCESS_TOKEN ? "VK API напрямую недоступен без пользовательского токена; включён поиск по публичному индексу" : null,
       !process.env.YOUTUBE_API_KEY ? "YouTube API не подключён" : null,
