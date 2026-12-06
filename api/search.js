@@ -24,6 +24,11 @@ async function searchIndexedVideos(q, provider) {
     dzen: { source: "Дзен", domains: ["dzen.ru/video/watch/", "dzen.ru/shorts/"], query: "(site:dzen.ru/video/watch OR site:dzen.ru/shorts)" },
     ok: { source: "OK Видео", domains: ["ok.ru/video/", "ok.ru/videoembed/"], query: "(site:ok.ru/video OR site:ok.ru/videoembed)" },
     yappy: { source: "Yappy", domains: ["yappy.media/"], query: "site:yappy.media" },
+    tiktok: { source: "TikTok", domains: ["tiktok.com/"], query: "site:tiktok.com/" },
+    likee: { source: "Likee", domains: ["likee.video/", "likee.com/"], query: "(site:likee.video OR site:likee.com)" },
+    snapchat: { source: "Snapchat Spotlight", domains: ["snapchat.com/spotlight/"], query: "site:snapchat.com/spotlight/" },
+    kwai: { source: "Kwai", domains: ["kwai.com/"], query: "site:kwai.com/" },
+    triller: { source: "Triller", domains: ["triller.co/"], query: "site:triller.co/" },
   };
   const config = configs[provider];
   const searchQuery = config.query + " " + q;
@@ -44,6 +49,8 @@ async function searchIndexedVideos(q, provider) {
     } catch { return; }
     if (!/^https?:\/\//i.test(url) || !config.domains.some(domain => url.includes(domain))) return;
     if (provider === "instagram" && !/instagram\.com\/reel\//i.test(url)) return;
+    if (provider === "tiktok" && !/tiktok\.com\/@[^/]+\/video\//i.test(url)) return;
+    if (provider === "snapchat" && !/snapchat\.com\/spotlight\//i.test(url)) return;
     const canonical = url.split("?")[0];
     if (output.some(item => item.url === canonical)) return;
     const date = pubDate ? Date.parse(pubDate) : NaN;
@@ -53,7 +60,7 @@ async function searchIndexedVideos(q, provider) {
 
     output.push({
       source: config.source,
-      priority: provider === "vk" ? 0 : provider === "rutube" ? 1 : provider === "dzen" ? 2 : provider === "ok" ? 3 : provider === "yappy" ? 4 : provider === "youtube" ? 5 : 6,
+      priority: provider === "vk" ? 0 : provider === "rutube" ? 1 : provider === "dzen" ? 2 : provider === "ok" ? 3 : provider === "yappy" ? 4 : provider === "tiktok" ? 5 : provider === "likee" ? 6 : provider === "snapchat" ? 7 : provider === "kwai" ? 8 : provider === "triller" ? 9 : provider === "youtube" ? 10 : 11,
       title: clean(title) || "Видео без названия",
       author: config.source,
       thumbnail: "",
@@ -471,6 +478,12 @@ async function searchYappy(q) {
   return searchIndexedVideos(q, "yappy");
 }
 
+async function searchTikTok(q) { return searchIndexedVideos(q, "tiktok"); }
+async function searchLikee(q) { return searchIndexedVideos(q, "likee"); }
+async function searchSnapchat(q) { return searchIndexedVideos(q, "snapchat"); }
+async function searchKwai(q) { return searchIndexedVideos(q, "kwai"); }
+async function searchTriller(q) { return searchIndexedVideos(q, "triller"); }
+
 async function searchPeerTube(q) {
   const params = new URLSearchParams({ search: q, count: "15", sort: "-match" });
   const response = await fetch("https://sepiasearch.org/api/v1/search/videos?" + params, {
@@ -520,18 +533,18 @@ async function run(request) {
   if (request.method !== "GET") return json({ results: [], message: "Метод не поддерживается." }, 405);
   const q = clean(new URL(request.url).searchParams.get("q"));
   if (q.length < 3 || q.length > 160) return json({ results: [], configuredSources: [], message: "Введите запрос длиной от 3 до 160 символов." }, 400);
-  const jobs = await Promise.allSettled([searchVK(q), searchRutube(q), searchDzen(q), searchOK(q), searchYappy(q), searchPeerTube(q), searchYouTube(q), searchInstagram(q)]);
-  const names = ["VK Клипы", "RUTUBE", "Дзен", "OK Видео", "Yappy", "PeerTube", "YouTube", "Instagram Reels"];
+  const jobs = await Promise.allSettled([searchVK(q), searchRutube(q), searchDzen(q), searchOK(q), searchYappy(q), searchTikTok(q), searchLikee(q), searchSnapchat(q), searchKwai(q), searchTriller(q), searchPeerTube(q), searchYouTube(q), searchInstagram(q)]);
+  const names = ["VK Клипы", "RUTUBE", "Дзен", "OK Видео", "Yappy", "TikTok", "Likee", "Snapchat Spotlight", "Kwai", "Triller", "PeerTube", "YouTube", "Instagram Reels"];
   const results = jobs.flatMap((job) => job.status === "fulfilled" ? job.value : []);
   const failedSources = jobs.flatMap((job, index) => job.status === "rejected" ? [names[index]] : []);
   results.sort((a, b) => a.priority - b.priority || (Date.parse(b.publishedAt || "") || 0) - (Date.parse(a.publishedAt || "") || 0));
   const rutubeDiag = jobs[1].status === "fulfilled" ? jobs[1].value.diagnostics : { error: String(jobs[1].reason?.message || jobs[1].reason) };
-  const configuredSources = ["VK Клипы", "RUTUBE", "Дзен", "OK Видео", "Yappy", "PeerTube", "YouTube Shorts", "Instagram Reels"];
+  const configuredSources = ["VK Клипы", "RUTUBE", "Дзен", "OK Видео", "Yappy", "TikTok", "Likee", "Snapchat Spotlight", "Kwai", "Triller", "PeerTube", "YouTube Shorts", "Instagram Reels"];
   return json({
     results: results.slice(0, 40), configuredSources, failedSources,
     sourceDiagnostics: Object.fromEntries(names.map((name, index) => [name, jobs[index].status === "fulfilled" ? (jobs[index].value.diagnostics || { resultCount: jobs[index].value.length }) : { error: String(jobs[index].reason?.message || jobs[index].reason) }])),
     missingSources: [
-      "YouTube Shorts, Дзен, OK, Yappy и Instagram Reels: публичный поисковый индекс; доступность выдачи зависит от индексации площадкой",
+      "TikTok, Likee, Snapchat Spotlight, Kwai, Triller, YouTube Shorts, Дзен, OK, Yappy и Instagram Reels: публичный поисковый индекс; доступность выдачи зависит от индексации площадкой",
     ].filter(Boolean),
     message: results.length ? "" : "Площадки не вернули индексируемые видео по этому запросу. Попробуйте более короткую формулировку или откройте поиск на самой площадке.",
     partialFailure: failedSources.length > 0,
