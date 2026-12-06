@@ -133,10 +133,13 @@ export const handler = async (event) => {
   return json(200, {
     results: results.slice(0, 40),
     configuredSources,
+    missingSources: [!process.env.VK_ACCESS_TOKEN ? "VK Видео (нужен VK_ACCESS_TOKEN)" : null, !process.env.YOUTUBE_API_KEY ? "YouTube (необязательно)" : null].filter(Boolean),
     failedSources,
     message: results.length
-      ? ""
-      : "Поиск не вернул видео. Попробуйте изменить запрос или открыть поиск на площадке.",
+      ? (!process.env.VK_ACCESS_TOKEN ? "RUTUBE работает. Для поиска VK Видео нужно добавить VK_ACCESS_TOKEN на сервере." : "")
+      : (!process.env.VK_ACCESS_TOKEN
+        ? "RUTUBE не вернул видео. Поиск VK Видео пока не включён: требуется VK_ACCESS_TOKEN."
+        : "Поиск не вернул видео. Попробуйте изменить запрос или открыть поиск на площадке."),
     partialFailure: failedSources.length > 0,
     primarySourcesAvailable: primaryReady
   });
