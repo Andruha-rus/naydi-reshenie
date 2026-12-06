@@ -289,6 +289,47 @@ async function searchRutube(q) {
   }).filter(Boolean);
   if (!normalized.length) {
     try {
+      const feedUrl = "https://rutube.ru/api/feeds/shorts/?" + new URLSearchParams({ page: "1", limit: "30" });
+      const feedResponse = await fetch(feedUrl, { headers, signal: AbortSignal.timeout(6000) });
+      let feedCount = 0;
+      let feedParsed = 0;
+      if (feedResponse.ok) {
+        const feedPayload = await feedResponse.json();
+        const feedLists = [feedPayload?.results, feedPayload?.items, feedPayload?.data?.results, feedPayload?.data?.items, feedPayload?.videos, feedPayload?.data].filter(Array.isArray);
+        const feedItems = feedLists.find(list => list.length > 0) || feedLists[0] || [];
+        feedCount = feedItems.length;
+        const terms = q.toLocaleLowerCase("ru").split(/\s+/).filter(term => term.length >= 3);
+        for (const entry of feedItems) {
+          const item = entry?.object || entry?.video || entry;
+          const id = first(item?.id, item?.video_id, item?.videoId);
+          if (!id) continue;
+          const title = clean(first(item.title, item.name, "Видео RUTUBE Shorts"));
+          const description = clean(item.description || "");
+          const searchable = (title + " " + description + " " + (item.tags || []).join(" ")).toLocaleLowerCase("ru");
+          if (terms.length && !terms.some(term => searchable.includes(term))) continue;
+          const duration = Number(item.duration || 0);
+          if (duration > 180) continue;
+          const published = first(item.publication_ts, item.created_ts, item.created_at, item.published_at);
+          const date = published ? Date.parse(published) : NaN;
+          normalized.push({
+            source: "RUTUBE", priority: 1, title,
+            author: clean(first(item.author?.name, item.author?.title, item.channel?.name, item.feed_name, "RUTUBE")),
+            thumbnail: first(item.thumbnail_url, item.picture_url, item.poster_url, ""),
+            publishedAt: Number.isFinite(date) ? new Date(date).toISOString().slice(0, 10) : "",
+            duration,
+            url: "https://rutube.ru/shorts/" + encodeURIComponent(String(id)) + "/",
+            embedUrl: "https://rutube.ru/play/embed/" + encodeURIComponent(String(id)) + "/",
+          });
+        }
+        feedParsed = normalized.length;
+      }
+      diagnostics.push({ attempt: "shorts-feed-fallback", httpStatus: feedResponse.status, rawCount: feedCount, parsedCount: feedParsed });
+    } catch (error) {
+      diagnostics.push({ attempt: "shorts-feed-fallback", error: String(error?.message || error) });
+    }
+  }
+  if (!normalized.length) {
+    try {
       const indexed = await searchIndexedVideos(q, "rutube");
       normalized.push(...indexed);
       diagnostics.push({ attempt: "public-search-index-fallback", parsedCount: indexed.length });
