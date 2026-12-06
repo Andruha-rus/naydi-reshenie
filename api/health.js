@@ -5,12 +5,14 @@ export default function handler(req, res) {
     service: "Найди решение API",
     version: process.env.VERCEL_GIT_COMMIT_SHA || "unknown",
     sources: {
-      vk: true,
-      vkMode: "anonymous public VK Clips search",
-      rutube: true,
-      instagram: true,
-      instagramMode: "public indexed Reels",
-      youtube: Boolean(process.env.YOUTUBE_API_KEY)
+      vkClips: "anonymous public VK Video search",
+      rutube: "public search plus Shorts feed",
+      dzen: "public indexed video and shorts links",
+      ok: "public indexed video links",
+      yappy: "public indexed clips",
+      peertube: "federated public video index",
+      youtubeShorts: "public indexed Shorts links",
+      instagramReels: "public indexed Reels links"
     }
   });
 }
