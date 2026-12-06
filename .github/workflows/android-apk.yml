@@ -53,8 +53,8 @@ jobs:
       - name: Prepare app assets
         run: npm run build
         env:
-          APP_API_BASE: ${{ vars.APP_API_BASE }}
-          APP_SEARCH_PATH: ${{ vars.APP_SEARCH_PATH }}
+          APP_API_BASE: ${{ vars.APP_API_BASE || 'https://naydi-reshenie.pages.dev' }}
+          APP_SEARCH_PATH: ${{ vars.APP_SEARCH_PATH || '/api/search' }}
 
       - name: Generate Android project
         run: npx cap add android
