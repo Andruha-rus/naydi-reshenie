@@ -150,56 +150,72 @@ async function searchVK(q) {
     fallback.diagnostics = { anonymousSessionError: String(error?.message || error), fallbackCount: fallback.length };
     return fallback;
   }
-  const collected = [];
-  const seen = new Set();
-  const queryDiagnostics = [];
-  const addPage = (page) => {
-    const shortVideos = Array.isArray(page?.videos) ? page.videos : [];
-    const catalogVideos = Array.isArray(page?.catalog_videos) ? page.catalog_videos : [];
-    const candidates = shortVideos.concat(catalogVideos.map(wrapper => wrapper?.video).filter(video => video?.type === "short_video" || video?.short_video_info));
-    for (const video of candidates) {
-      const item = normalizeVkWebVideo(video);
-      if (!item || seen.has(item.url)) continue;
-      seen.add(item.url);
-      collected.push(item);
-    }
-  };
-  const contentTypes = ["clip", "short_video", "video"];
-  const responses = await Promise.allSettled(contentTypes.map(async (contentType) => {
+  let response;
+  try {
     const params = new URLSearchParams({
       v: VK_WEB_API_VERSION,
       client_id: VK_WEB_CLIENT_ID,
-      count: "30",
       q,
-      content_type: contentType,
       access_token: token,
     });
-    const address = "https://api.vkvideo.ru/method/catalog.getVideoSearchWeb2?" + params;
-    return { contentType, data: await vkWebJson(address, undefined, token) };
-  }));
-  for (let i = 0; i < responses.length; i++) {
-    const outcome = responses[i];
-    if (outcome.status === "rejected") {
-      queryDiagnostics.push({ contentType: contentTypes[i], error: String(outcome.reason?.message || outcome.reason) });
-      continue;
-    }
-    const page = outcome.value.data;
-    const before = collected.length;
-    addPage(page);
-    queryDiagnostics.push({
-      contentType: outcome.value.contentType,
-      responseKeys: Object.keys(page || {}).slice(0, 25),
-      videosCount: Array.isArray(page?.videos) ? page.videos.length : 0,
-      catalogVideosCount: Array.isArray(page?.catalog_videos) ? page.catalog_videos.length : 0,
-      normalizedShortCount: collected.length - before,
-    });
+    response = await vkWebJson("https://api.vkvideo.ru/method/catalog.getVideoSearchWeb2?" + params, undefined, token);
+  } catch (error) {
+    const fallback = await searchIndexedVideos(q, "vk");
+    fallback.diagnostics = { anonymousApiError: String(error?.message || error), fallbackCount: fallback.length };
+    return fallback;
   }
+
+  const orderedIds = [];
+  const sections = response?.catalog?.sections || [];
+  for (const section of sections) {
+    for (const block of section?.blocks || []) {
+      if (block?.data_type === "catalog_videos" || block?.data_type === "videos") {
+        orderedIds.push(...(block.videos_ids || []));
+      }
+    }
+  }
+
+  const videoById = new Map();
+  const candidates = (response?.catalog_videos || []).concat(response?.videos || []);
+  for (const entry of candidates) {
+    const video = entry?.video || entry;
+    if (!video?.id || video?.owner_id === undefined) continue;
+    videoById.set(String(video.owner_id) + "_" + String(video.id), video);
+  }
+
+  const groups = response?.groups || [];
+  const profiles = response?.profiles || [];
+  const collected = [];
+  const seen = new Set();
+  for (const id of orderedIds) {
+    const video = videoById.get(String(id));
+    if (!video || seen.has(String(id))) continue;
+    seen.add(String(id));
+    const ownerId = Number(video.owner_id);
+    const group = groups.find(item => Number(item.id) === Math.abs(ownerId));
+    const profile = profiles.find(item => Number(item.id) === ownerId);
+    video.owner = group || profile || {};
+    const item = normalizeVkWebVideo(video);
+    if (item) collected.push(item);
+  }
+
+  const diagnostics = {
+    responseKeys: Object.keys(response || {}).slice(0, 25),
+    catalogSectionBlocks: sections.flatMap(section => (section?.blocks || []).map(block => ({
+      dataType: block?.data_type || "",
+      layout: block?.layout?.name || "",
+      title: block?.title || block?.layout?.title || "",
+      videoIds: (block?.videos_ids || []).length,
+    }))),
+    rawVideoObjects: candidates.length,
+    shortVideosFound: collected.length,
+  };
   if (collected.length) {
-    collected.diagnostics = { queryDiagnostics, normalizedShortCount: collected.length };
+    collected.diagnostics = diagnostics;
     return collected;
   }
   const fallback = await searchIndexedVideos(q, "vk");
-  fallback.diagnostics = { queryDiagnostics, fallbackCount: fallback.length };
+  fallback.diagnostics = { ...diagnostics, fallbackCount: fallback.length };
   return fallback;
 }
 
