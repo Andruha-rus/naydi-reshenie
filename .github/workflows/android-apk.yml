@@ -10,7 +10,7 @@ on:
       - "sw.js"
       - "package.json"
       - "capacitor.config.json"
-      - "scripts/**"
+      - "scripts/**"\n      - "api/**"\n      - "netlify/functions/**"
       - ".github/workflows/android-apk.yml"
 
 permissions:
@@ -40,7 +40,7 @@ jobs:
       - name: Prepare app assets
         run: npm run build
         env:
-          APP_API_BASE: ${{ vars.APP_API_BASE }}
+          APP_API_BASE: ${{ vars.APP_API_BASE }}\n          APP_SEARCH_PATH: ${{ vars.APP_SEARCH_PATH }}
 
       - name: Generate Android project
         run: npx cap add android
