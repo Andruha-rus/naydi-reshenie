@@ -309,6 +309,7 @@ async function searchVK(q) {
 async function searchRutube(q) {
   const attempts = [
     { params: { query: q, page: "1", limit: "30" }, label: "public-client-limit=30" },
+    { params: { query: q, page: "1", limit: "30", origin__type: "rshorts" }, label: "shorts-origin-rshorts" },
     { params: { query: q, page: "1", limit: "30", "filter[duration]": "short" }, label: "short-duration-filter" },
   ];
   const headers = {
@@ -317,16 +318,30 @@ async function searchRutube(q) {
   };
   const diagnostics = [];
   let payload = null, items = [], responseStatus = 0;
-  for (const attempt of attempts) {
+  const outcomes = await Promise.allSettled(attempts.map(async attempt => {
     const params = new URLSearchParams(attempt.params);
     const response = await fetch("https://rutube.ru/api/search/video/?" + params, { headers, signal: AbortSignal.timeout(3000) });
-    responseStatus = response.status;
-    if (!response.ok) { diagnostics.push({ attempt: attempt.label, httpStatus: response.status }); continue; }
-    payload = await response.json();
-    const candidates = [payload?.results, payload?.data?.results, payload?.data?.items, payload?.items, payload?.data, Array.isArray(payload) ? payload : null].filter(Array.isArray);
-    items = candidates.find((list) => list.length > 0) || candidates[0] || [];
-    diagnostics.push({ attempt: attempt.label, httpStatus: response.status, count: Number(payload?.count || 0), rawCount: items.length });
-    if (items.length) break;
+    if (!response.ok) return { attempt, status: response.status, payload: null, items: [] };
+    const data = await response.json();
+    const candidates = [data?.results, data?.data?.results, data?.data?.items, data?.items, data?.data, Array.isArray(data) ? data : null].filter(Array.isArray);
+    const list = candidates.find(items => items.length > 0) || candidates[0] || [];
+    return { attempt, status: response.status, payload: data, items: list };
+  }));
+  for (const outcome of outcomes) {
+    if (outcome.status === "rejected") {
+      diagnostics.push({ attempt: "parallel-search", error: String(outcome.reason?.message || outcome.reason) });
+      continue;
+    }
+    const result = outcome.value;
+    diagnostics.push({ attempt: result.attempt.label, httpStatus: result.status, count: Number(result.payload?.count || 0), rawCount: result.items.length });
+    if (!items.length && result.items.length) {
+      payload = result.payload;
+      items = result.items;
+      responseStatus = result.status;
+    } else if (!responseStatus) {
+      responseStatus = result.status;
+      if (!payload) payload = result.payload;
+    }
   }
   const normalized = items.map((entry) => {
     const item = entry?.object || (typeof entry?.video === "object" ? entry.video : entry);
