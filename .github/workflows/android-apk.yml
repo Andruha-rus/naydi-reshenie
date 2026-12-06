@@ -56,6 +56,28 @@ jobs:
           APP_API_BASE: ${{ vars.APP_API_BASE || 'https://naydi-reshenie.vercel.app' }}
           APP_SEARCH_PATH: ${{ vars.APP_SEARCH_PATH || '/api/search' }}
 
+      - name: Smoke test live video search API
+        env:
+          APP_API_BASE: ${{ vars.APP_API_BASE || 'https://naydi-reshenie.vercel.app' }}
+        run: |
+          node --input-type=module <<'NODE'
+          const base = process.env.APP_API_BASE.replace(/\\/$/, "");
+          const healthResponse = await fetch(base + "/api/health");
+          if (!healthResponse.ok) throw new Error("Health check HTTP " + healthResponse.status);
+          const health = await healthResponse.json();
+          console.log("API health:", JSON.stringify(health));
+          const response = await fetch(base + "/api/search?q=" + encodeURIComponent("ремонт"));
+          if (!response.ok) throw new Error("Search API HTTP " + response.status);
+          const data = await response.json();
+          if (!Array.isArray(data.results)) throw new Error("Search API did not return results[]");
+          const counts = Object.fromEntries(["VK Видео", "RUTUBE", "Instagram", "YouTube"].map(source => [source, data.results.filter(item => item.source === source).length]));
+          console.log("Live search counts:", JSON.stringify(counts));
+          console.log("Search diagnostics:", JSON.stringify(data.sourceDiagnostics || {}));
+          if (!data.results.some(item => item.source === "VK Видео")) {
+            throw new Error("VK returned no short videos for the smoke-test query. Check anonymous VK session/API response.");
+          }
+          NODE
+
       - name: Generate Android project
         run: npx cap add android
 
