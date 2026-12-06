@@ -560,8 +560,10 @@ function wordMatches(queryWord, textWords) {
   const q = queryWord.toLocaleLowerCase("ru").replace(/ё/g,"е");
   return textWords.some(word => {
     const w = word.toLocaleLowerCase("ru").replace(/ё/g,"е");
-    const stem = Math.min(5, q.length, w.length);
-    return w === q || (stem >= 4 && (w.startsWith(q.slice(0,stem)) || q.startsWith(w.slice(0,stem))));
+    if (w === q) return true;
+    if (q.length >= 6 && w.length >= 6 && q.slice(0,5) === w.slice(0,5)) return true;
+    if (q.length >= 5 && w.length >= 5 && (q.startsWith(w) || w.startsWith(q))) return true;
+    return false;
   });
 }
 function relevanceScore(video, query) {
@@ -569,13 +571,13 @@ function relevanceScore(video, query) {
   if (!words.length) return 0;
   const titleWords = searchWords(video.title);
   const descWords = searchWords((video.description || "") + " " + (video.tags || []).join(" "));
-  const matched = words.filter(word => wordMatches(word, titleWords) || wordMatches(word, descWords));
   const titleHits = words.filter(word => wordMatches(word, titleWords)).length;
+  const matched = words.filter(word => wordMatches(word, titleWords) || wordMatches(word, descWords));
   const phrase = String(video.title || "").toLocaleLowerCase("ru").replace(/ё/g,"е").includes(String(query).toLocaleLowerCase("ru").replace(/ё/g,"е"));
+  const minimum = words.length <= 3 ? words.length : Math.ceil(words.length * 0.75);
+  if (!phrase && (matched.length < minimum || titleHits < 1)) return 0;
   const coverage = matched.length / words.length;
-  const minimum = words.length === 1 ? 1 : Math.ceil(words.length * 0.6);
-  if (!phrase && matched.length < minimum) return 0;
-  return Math.min(1, coverage * 0.72 + (titleHits / words.length) * 0.23 + (phrase ? 0.25 : 0));
+  return Math.min(1, coverage * 0.72 + (titleHits / words.length) * 0.23 + (phrase ? 0.05 : 0));
 }
 async function run(request) {
   if (request.method === "OPTIONS") return json(null, 204);
@@ -587,16 +589,9 @@ async function run(request) {
   const results = jobs.flatMap((job) => job.status === "fulfilled" ? job.value : []).map(video => ({ ...video, relevance: relevanceScore(video, q) })).filter(video => video.relevance > 0).sort((a,b) => b.relevance-a.relevance);
   const failedSources = jobs.flatMap((job, index) => job.status === "rejected" ? [names[index]] : []);
   results.sort((a, b) => b.relevance - a.relevance || a.priority - b.priority || (Date.parse(b.publishedAt || "") || 0) - (Date.parse(a.publishedAt || "") || 0));
-  const rutubeDiag = jobs[1].status === "fulfilled" ? jobs[1].value.diagnostics : { error: String(jobs[1].reason?.message || jobs[1].reason) };
-  const configuredSources = ["VK Клипы", "RUTUBE", "Дзен", "OK Видео", "Yappy", "TikTok", "Likee", "Snapchat Spotlight", "Kwai", "Triller", "PeerTube", "YouTube Shorts", "Instagram Reels"];
   return json({
-    results: results.slice(0, 40), configuredSources, failedSources,
-    sourceDiagnostics: Object.fromEntries(names.map((name, index) => [name, jobs[index].status === "fulfilled" ? (jobs[index].value.diagnostics || { resultCount: jobs[index].value.length }) : { error: String(jobs[index].reason?.message || jobs[index].reason) }])),
-    missingSources: [
-      "TikTok, Likee, Snapchat Spotlight, Kwai, Triller, YouTube Shorts, Дзен, OK, Yappy и Instagram Reels: публичный поисковый индекс; доступность выдачи зависит от индексации площадкой",
-    ].filter(Boolean),
-    message: results.length ? "" : "Площадки не вернули индексируемые видео по этому запросу. Попробуйте более короткую формулировку или откройте поиск на самой площадке.",
-    partialFailure: failedSources.length > 0,
+    results: results.slice(0, 30),
+    message: results.length ? "" : "Точного совпадения пока нет. Попробуйте сократить запрос до ключевых слов — например, «пятно кофе диван».",
   });
 }
 
