@@ -1,146 +1,146 @@
-const json = (statusCode, body) => ({
-  statusCode,
-  headers: {
-    "content-type": "application/json; charset=utf-8",
-    "cache-control": "public, max-age=60",
-    "access-control-allow-origin": "*"
+const json   (stat s ode, body)    ({
+  stat s ode,
+  headers  {
+    "content-type"  "application/json  charset  t - ",
+    "cache-control"  "p blic, max-age   ",
+    "access-control-allow-origin"  "*"
   },
-  body: JSON.stringify(body)
-});
+  body      .stringi y(body)
+}) 
 
-const clean = (value) => String(value ?? "").replace(/[\\u0000-\\u001f]/g, " ").trim();
-const first = (...values) => values.find((value) => value !== undefined && value !== null && String(value).trim() !== "");
+const clean   (val e)     tring(val e    "").replace(/        -       ]/g, " ").trim() 
+const  irst   (...val es)    val es. ind((val e)    val e !    nde ined && val e !   n ll &&  tring(val e).trim() !   "") 
 
-async function searchVk(q) {
-  const token = process.env.VK_ACCESS_TOKEN;
-  if (!token) return [];
-  const params = new URLSearchParams({
-    q, count: "20", sort: "2", adult: "0", extended: "1",
-    access_token: token, v: "5.199"
-  });
-  const response = await fetch(`https://api.vk.com/method/video.search?${params}`);
-  if (!response.ok) throw new Error(`VK API HTTP ${response.status}`);
-  const payload = await response.json();
-  if (payload.error) throw new Error(payload.error.error_msg || "VK API error");
-  return (payload.response?.items || []).map((item) => {
-    const images = item.image || [];
-    const image = images.length ? images[images.length - 1].url : "";
-    const owner = item.owner_id < 0
-      ? (payload.response?.groups || []).find((g) => g.id === Math.abs(item.owner_id))?.name
-      : (payload.response?.profiles || []).find((p) => p.id === item.owner_id)?.first_name;
-    return {
-      source: "VK Видео",
-      priority: 1,
-      title: clean(item.title) || "Видео без названия",
-      author: clean(owner) || "VK",
-      thumbnail: image,
-      publishedAt: item.date ? new Date(item.date * 1000).toISOString().slice(0, 10) : "",
-      url: `https://vk.com/video${item.owner_id}_${item.id}`
-    };
-  });
+async   nction search k(q) {
+  const token   process.env.  _      _      
+  i  (!token) ret rn  ] 
+  const params   new     earch arams({
+    q, co nt  "  ", sort  " ", ad lt  " ", extended  " ",
+    access_token  token, v  " .   "
+  }) 
+  const response   await  etch(`https //api.vk.com/method/video.search ${params}`) 
+  i  (!response.ok) throw new  rror(`            ${response.stat s}`) 
+  const payload   await response.json() 
+  i  (payload.error) throw new  rror(payload.error.error_msg || "       error") 
+  ret rn (payload.response .items ||  ]).map((item)    {
+    const images   item.image ||  ] 
+    const image   images.length   images images.length -  ]. rl   "" 
+    const owner   item.owner_id    
+        (payload.response .gro ps ||  ]). ind((g)    g.id      ath.abs(item.owner_id)) .name
+        (payload.response .pro iles ||  ]). ind((p)    p.id     item.owner_id) . irst_name 
+    ret rn {
+      so rce  "   Видео",
+      priority   ,
+      title  clean(item.title) || "Видео без названия",
+      a thor  clean(owner) || "  ",
+      th mbnail  image,
+      p blished t  item.date   new  ate(item.date *     ).to    tring().slice( ,   )   "",
+       rl  `https //vk.com/video${item.owner_id}_${item.id}`
+    } 
+  }) 
 }
 
-// RUTUBE's public website search endpoint currently works without an API key.
-// It is an undocumented interface, so failures are isolated from VK search.
-async function searchRutube(q) {
-  const params = new URLSearchParams({ query: q, page: "1", limit: "20" });
-  const response = await fetch(`https://rutube.ru/api/search/video/?${params}`, {
-    headers: {
-      "accept": "application/json, text/plain, */*",
-      "user-agent": "Mozilla/5.0 (compatible; NaidiReshenie/1.0)",
-      "referer": "https://rutube.ru/"
+//       's p blic website search endpoint c rrently works witho t an     key.
+//  t is an  ndoc mented inter ace, so  ail res are isolated  rom    search.
+async   nction search  t be(q) {
+  const params   new     earch arams({ q ery  q, page  " ", limit  "  " }) 
+  const response   await  etch(`https //r t be.r /api/search/video/ ${params}`, {
+    headers  {
+      "accept"  "application/json, text/plain, */*",
+      " ser-agent"  " ozilla/ .  (compatible   aidi eshenie/ . )",
+      "re erer"  "https //r t be.r /"
     }
-  });
-  if (!response.ok) throw new Error(`RUTUBE search HTTP ${response.status}`);
-  const payload = await response.json();
-  const items = Array.isArray(payload.results) ? payload.results : Array.isArray(payload.data) ? payload.data : [];
-  return items.map((entry) => {
-    const item = entry.object || entry.video || entry;
-    const id = first(item.id, item.video_id, item.videoId, entry.id);
-    if (!id) return null;
-    const author = first(
-      item.author?.name, item.author?.title, item.author?.username,
-      item.channel?.name, item.channel?.title, item.author_name,
-      item.owner?.name, "RUTUBE"
-    );
-    const thumbnail = first(
-      item.thumbnail_url, item.thumbnail, item.picture, item.preview_url,
-      item.image_url, item.cover, item.thumbnails?.[0]?.url,
-      item.thumbnail?.url, item.images?.[0]?.url
-    );
-    const published = first(item.publication_ts, item.created_ts, item.created_at, item.published_at);
-    let publishedAt = "";
-    if (published) {
-      const parsed = Date.parse(published);
-      if (Number.isFinite(parsed)) publishedAt = new Date(parsed).toISOString().slice(0, 10);
+  }) 
+  i  (!response.ok) throw new  rror(`       search      ${response.stat s}`) 
+  const payload   await response.json() 
+  const items    rray.is rray(payload.res lts)   payload.res lts    rray.is rray(payload.data)   payload.data    ] 
+  ret rn items.map((entry)    {
+    const item   entry.object || entry.video || entry 
+    const id    irst(item.id, item.video_id, item.video d, entry.id) 
+    i  (!id) ret rn n ll 
+    const a thor    irst(
+      item.a thor .name, item.a thor .title, item.a thor . sername,
+      item.channel .name, item.channel .title, item.a thor_name,
+      item.owner .name, "      "
+    ) 
+    const th mbnail    irst(
+      item.th mbnail_ rl, item.th mbnail, item.pict re, item.preview_ rl,
+      item.image_ rl, item.cover, item.th mbnails .  ] . rl,
+      item.th mbnail . rl, item.images .  ] . rl
+    ) 
+    const p blished    irst(item.p blication_ts, item.created_ts, item.created_at, item.p blished_at) 
+    let p blished t   "" 
+    i  (p blished) {
+      const parsed    ate.parse(p blished) 
+      i  (  mber.is inite(parsed)) p blished t   new  ate(parsed).to    tring().slice( ,   ) 
     }
-    return {
-      source: "RUTUBE",
-      priority: 2,
-      title: clean(first(item.title, item.name, entry.title)) || "Видео без названия",
-      author: clean(author),
-      thumbnail: typeof thumbnail === "string" ? thumbnail : first(thumbnail?.url, ""),
-      publishedAt,
-      url: `https://rutube.ru/video/${encodeURIComponent(String(id))}/`,
-      embedUrl: `https://rutube.ru/play/embed/${encodeURIComponent(String(id))}/`
-    };
-  }).filter(Boolean);
+    ret rn {
+      so rce  "      ",
+      priority   ,
+      title  clean( irst(item.title, item.name, entry.title)) || "Видео без названия",
+      a thor  clean(a thor),
+      th mbnail  typeo  th mbnail     "string"   th mbnail    irst(th mbnail . rl, ""),
+      p blished t,
+       rl  `https //r t be.r /video/${encode    omponent( tring(id))}/`,
+      embed rl  `https //r t be.r /play/embed/${encode    omponent( tring(id))}/`
+    } 
+  }). ilter( oolean) 
 }
 
-async function searchYoutube(q) {
-  const key = process.env.YOUTUBE_API_KEY;
-  if (!key) return [];
-  const params = new URLSearchParams({
-    part: "snippet", type: "video", maxResults: "10", q, key,
-    safeSearch: "strict", videoDuration: "short", order: "relevance"
-  });
-  const response = await fetch(`https://www.googleapis.com/youtube/v3/search?${params}`);
-  if (!response.ok) throw new Error(`YouTube API HTTP ${response.status}`);
-  const payload = await response.json();
-  if (payload.error) throw new Error(payload.error.message || "YouTube API error");
-  return (payload.items || []).map((item) => ({
-    source: "YouTube",
-    priority: 3,
-    title: clean(item.snippet?.title) || "Видео без названия",
-    author: clean(item.snippet?.channelTitle) || "YouTube",
-    thumbnail: item.snippet?.thumbnails?.medium?.url || item.snippet?.thumbnails?.default?.url || "",
-    publishedAt: item.snippet?.publishedAt ? item.snippet.publishedAt.slice(0, 10) : "",
-    url: `https://www.youtube.com/watch?v=${encodeURIComponent(item.id.videoId)}`
-  }));
+async   nction search o t be(q) {
+  const key   process.env.       _   _    
+  i  (!key) ret rn  ] 
+  const params   new     earch arams({
+    part  "snippet", type  "video", max es lts  "  ", q, key,
+    sa e earch  "strict", video  ration  "short", order  "relevance"
+  }) 
+  const response   await  etch(`https //www.googleapis.com/yo t be/v /search ${params}`) 
+  i  (!response.ok) throw new  rror(` o   be          ${response.stat s}`) 
+  const payload   await response.json() 
+  i  (payload.error) throw new  rror(payload.error.message || " o   be     error") 
+  ret rn (payload.items ||  ]).map((item)    ({
+    so rce  " o   be",
+    priority   ,
+    title  clean(item.snippet .title) || "Видео без названия",
+    a thor  clean(item.snippet .channel itle) || " o   be",
+    th mbnail  item.snippet .th mbnails .medi m . rl || item.snippet .th mbnails .de a lt . rl || "",
+    p blished t  item.snippet .p blished t   item.snippet.p blished t.slice( ,   )   "",
+     rl  `https //www.yo t be.com/watch v ${encode    omponent(item.id.video d)}`
+  })) 
 }
 
-export const handler = async (event) => {
-  if (event.httpMethod !== "GET") return json(405, { results: [], message: "Метод не поддерживается." });
-  const q = clean(event.queryStringParameters?.q);
-  if (q.length < 3 || q.length > 180) {
-    return json(400, { results: [], configuredSources: [], message: "Введите запрос длиной от 3 до 180 символов." });
+export const handler   async (event)    {
+  i  (event.http ethod !   "   ") ret rn json(   , { res lts   ], message  "Метод не поддерживается." }) 
+  const q   clean(event.q ery tring arameters .q) 
+  i  (q.length     || q.length      ) {
+    ret rn json(   , { res lts   ], con ig red o rces   ], message  "Введите запрос длиной от   до     символов." }) 
   }
 
-  const configuredSources = ["RUTUBE"];
-  if (process.env.VK_ACCESS_TOKEN) configuredSources.unshift("VK Видео");
-  if (process.env.YOUTUBE_API_KEY) configuredSources.push("YouTube");
+  const con ig red o rces    "      "] 
+  i  (process.env.  _      _     ) con ig red o rces. nshi t("   Видео") 
+  i  (process.env.       _   _   ) con ig red o rces.p sh(" o   be") 
 
-  const tasks = await Promise.allSettled([
-    searchVk(q),
-    searchRutube(q),
-    searchYoutube(q)
-  ]);
-  const results = tasks.flatMap((task) => task.status === "fulfilled" ? task.value : []);
-  const failedSources = tasks.flatMap((task, index) => task.status === "rejected" ? [["VK Видео", "RUTUBE", "YouTube"][index]] : []);
-  results.sort((a, b) => (a.priority - b.priority) || ((Date.parse(b.publishedAt || "") || 0) - (Date.parse(a.publishedAt || "") || 0)));
+  const tasks   await  romise.all ettled( 
+    search k(q),
+    search  t be(q),
+    search o t be(q)
+  ]) 
+  const res lts   tasks. lat ap((task)    task.stat s     "  l illed"   task.val e    ]) 
+  const  ailed o rces   tasks. lat ap((task, index)    task.stat s     "rejected"     "   Видео", "      ", " o   be"] index]]    ]) 
+  res lts.sort((a, b)    (a.priority - b.priority) || (( ate.parse(b.p blished t || "") ||  ) - ( ate.parse(a.p blished t || "") ||  ))) 
 
-  const primaryReady = results.some((item) => item.source === "VK Видео" || item.source === "RUTUBE");
-  return json(200, {
-    results: results.slice(0, 40),
-    configuredSources,
-    missingSources: [!process.env.VK_ACCESS_TOKEN ? "VK Видео (нужен VK_ACCESS_TOKEN)" : null, !process.env.YOUTUBE_API_KEY ? "YouTube (необязательно)" : null].filter(Boolean),
-    failedSources,
-    message: results.length
-      ? (!process.env.VK_ACCESS_TOKEN ? "RUTUBE работает. Для поиска VK Видео нужно добавить VK_ACCESS_TOKEN на сервере." : "")
-      : (!process.env.VK_ACCESS_TOKEN
-        ? "RUTUBE не вернул видео. Поиск VK Видео пока не включён: требуется VK_ACCESS_TOKEN."
-        : "Поиск не вернул видео. Попробуйте изменить запрос или открыть поиск на площадке."),
-    partialFailure: failedSources.length > 0,
-    primarySourcesAvailable: primaryReady
-  });
-};
+  const primary eady   res lts.some((item)    item.so rce     "   Видео" || item.so rce     "      ") 
+  ret rn json(   , {
+    res lts  res lts.slice( ,   ),
+    con ig red o rces,
+    missing o rces   !process.env.  _      _        "   Видео (нужен   _      _     )"   n ll, !process.env.       _   _      " o   be (необязательно)"   n ll]. ilter( oolean),
+     ailed o rces,
+    message  res lts.length
+        (!process.env.  _      _        "       работает. Для поиска    Видео нужно добавить   _      _      на сервере."   "")
+        (!process.env.  _      _     
+          "       не вернул видео. Поиск    Видео пока не включён  требуется   _      _     ."
+          "Поиск не вернул видео. Попробуйте изменить запрос или открыть поиск на площадке."),
+    partial ail re   ailed o rces.length    ,
+    primary o rces vailable  primary eady
+  }) 
+} 
