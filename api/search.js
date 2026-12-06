@@ -33,10 +33,18 @@ async function searchRutube(q) {
   });
   if (!response.ok) throw new Error("RUTUBE search HTTP " + response.status);
   const payload = await response.json();
-  const items = Array.isArray(payload.results) ? payload.results : Array.isArray(payload.data) ? payload.data : [];
-  return items.map((entry) => {
-    const item = entry.object || entry.video || entry;
-    const id = first(item.id, item.video_id, item.videoId, entry.id);
+  const candidates = [
+    payload?.results,
+    payload?.data?.results,
+    payload?.data?.items,
+    payload?.items,
+    payload?.data,
+    Array.isArray(payload) ? payload : null,
+  ].filter(Array.isArray);
+  const items = candidates.find((list) => list.length > 0) || candidates[0] || [];
+  const normalized = items.map((entry) => {
+    const item = entry?.object || (typeof entry?.video === "object" ? entry.video : entry);
+    const id = first(item?.id, item?.video_id, item?.videoId, entry?.id, entry?.video?.id, entry?.object?.id);
     if (!id) return null;
     const thumbnail = first(item.thumbnail_url, item.thumbnail, item.picture, item.preview_url, item.image_url, item.cover, item.thumbnails?.[0]?.url, item.thumbnail?.url, item.images?.[0]?.url, "");
     const published = first(item.publication_ts, item.created_ts, item.created_at, item.published_at);
@@ -51,6 +59,14 @@ async function searchRutube(q) {
       embedUrl: "https://rutube.ru/play/embed/" + encodeURIComponent(String(id)) + "/",
     };
   }).filter(Boolean);
+  normalized.diagnostics = {
+    httpStatus: response.status,
+    payloadKeys: payload && typeof payload === "object" && !Array.isArray(payload) ? Object.keys(payload).slice(0, 20) : ["array"],
+    rawCount: items.length,
+    parsedCount: normalized.length,
+    sampleItemKeys: items[0] && typeof items[0] === "object" ? Object.keys(items[0]).slice(0, 20) : [],
+  };
+  return normalized;
 }
 async function searchYouTube(q) {
   const key = process.env.YOUTUBE_API_KEY;
@@ -85,6 +101,9 @@ async function run(request) {
     results.sort((a, b) => a.priority - b.priority || (Date.parse(b.publishedAt || "") || 0) - (Date.parse(a.publishedAt || "") || 0));
     return json({
       results: results.slice(0, 30), configuredSources, failedSources,
+      sourceDiagnostics: {
+        rutube: jobs[1].status === "fulfilled" ? jobs[1].value.diagnostics : { error: String(jobs[1].reason?.message || jobs[1].reason) },
+      },
       missingSources: [!process.env.VK_ACCESS_TOKEN ? "VK Видео (нужен VK_ACCESS_TOKEN на сервере)" : null, !process.env.YOUTUBE_API_KEY ? "YouTube (необязательно)" : null].filter(Boolean),
       message: results.length ? "" : !process.env.VK_ACCESS_TOKEN ? "RUTUBE не вернул видео. Для полноценного поиска VK добавьте VK_ACCESS_TOKEN в переменные окружения Vercel." : "Источники не вернули видео. Попробуйте изменить запрос.",
       partialFailure: failedSources.length > 0,
