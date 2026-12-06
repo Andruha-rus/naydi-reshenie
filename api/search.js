@@ -34,7 +34,7 @@ async function searchIndexedVideos(q, provider) {
     try {
       const parsed = new URL(rawUrl, "https://html.duckduckgo.com");
       if (parsed.hostname.endsWith("duckduckgo.com") && parsed.searchParams.has("uddg")) {
-        url = decodeURIComponent(parsed.searchParams.get("uddg"));
+        url = parsed.searchParams.get("uddg");
       } else {
         url = parsed.href;
       }
