@@ -57,31 +57,125 @@ async function searchIndexedVideos(q, provider) {
   return output.slice(0, 10);
 }
 
-async function searchVK(q) {
-  const token = process.env.VK_ACCESS_TOKEN;
-  if (token) {
-    const params = new URLSearchParams({ q, count: "20", sort: "2", adult: "0", extended: "1", access_token: token, v: "5.199" });
-    const response = await fetch("https://api.vk.com/method/video.search?" + params, { signal: AbortSignal.timeout(9000) });
-    if (!response.ok) throw new Error("VK API HTTP " + response.status);
-    const payload = await response.json();
-    if (payload.error) throw new Error(payload.error.error_msg || "VK API error");
-    const data = payload.response || {};
-    const native = (data.items || []).map((item) => {
-      const images = item.image || [];
-      const ownerId = Number(item.owner_id || 0);
-      const profile = (data.profiles || []).find((p) => p.id === ownerId);
-      const group = (data.groups || []).find((g) => g.id === Math.abs(ownerId));
-      return {
-        source: "VK Видео", priority: 0,
-        title: clean(item.title) || "Видео без названия",
-        author: clean(group?.name || [profile?.first_name, profile?.last_name].filter(Boolean).join(" ")) || "VK Видео",
-        thumbnail: images.length ? images[images.length - 1].url || "" : "",
-        publishedAt: item.date ? new Date(item.date * 1000).toISOString().slice(0, 10) : "",
-        url: "https://vk.com/video" + ownerId + "_" + item.id,
-      };
-    });
-    if (native.length) return native;
+let vkAnonymousToken = "";
+let vkAnonymousTokenExpiresAt = 0;
+const VK_WEB_CLIENT_ID = "52461373";
+const VK_WEB_API_VERSION = "5.282";
+const VK_WEB_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/150.0.0.0 Safari/537.36";
+
+async function getVkAnonymousToken() {
+  const now = Math.floor(Date.now() / 1000);
+  if (vkAnonymousToken && now + 60 < vkAnonymousTokenExpiresAt) return vkAnonymousToken;
+  const response = await fetch("https://login.vk.com/?act=get_anonym_token", {
+    method: "POST",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      accept: "application/json,*/*",
+      "user-agent": VK_WEB_USER_AGENT,
+      origin: "https://vkvideo.ru",
+      referer: "https://vkvideo.ru/",
+    },
+    body: new URLSearchParams({ client_id: VK_WEB_CLIENT_ID }),
+    signal: AbortSignal.timeout(9000),
+  });
+  if (!response.ok) throw new Error("VK anonymous session HTTP " + response.status);
+  const payload = await response.json();
+  const token = payload?.data?.access_token;
+  const expires = Number(payload?.data?.expired_at || 0);
+  if (payload?.type !== "okay" || !token) throw new Error("VK не выдал анонимную сессию");
+  vkAnonymousToken = token;
+  vkAnonymousTokenExpiresAt = expires || now + 300;
+  return token;
+}
+
+async function vkWebJson(url, body, token) {
+  const isPost = body !== undefined;
+  const response = await fetch(url, {
+    method: isPost ? "POST" : "GET",
+    headers: {
+      accept: "application/json,*/*",
+      "accept-language": "ru-RU,ru;q=0.9",
+      "user-agent": VK_WEB_USER_AGENT,
+      origin: "https://vkvideo.ru",
+      referer: "https://vkvideo.ru/",
+      ...(isPost ? { "content-type": "application/x-www-form-urlencoded; charset=UTF-8" } : {}),
+    },
+    body: isPost ? new URLSearchParams({ ...body, access_token: token }) : undefined,
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!response.ok) throw new Error("VK Video HTTP " + response.status);
+  const payload = await response.json();
+  if (payload?.error) {
+    const message = payload.error.error_msg || "VK Video API error";
+    if (/auth|token|session/i.test(message)) {
+      vkAnonymousToken = "";
+      vkAnonymousTokenExpiresAt = 0;
+    }
+    throw new Error(message);
   }
+  return payload?.response || payload;
+}
+
+function normalizeVkWebVideo(video) {
+  const ownerId = Number(video?.owner_id || video?.owner?.id || 0);
+  const id = Number(video?.id || video?.video_id || 0);
+  if (!ownerId || !id) return null;
+  const images = Array.isArray(video.image) ? video.image : [];
+  const thumbnail = images.slice().sort((x, y) => Number(x.width || 0) - Number(y.width || 0)).at(-1)?.url || "";
+  const duration = Number(video.duration || 0);
+  if (duration > 180) return null;
+  const owner = video.owner || video.author || {};
+  const author = first(owner.name, owner.title, video.owner_name, video.author_name, "VK Видео");
+  const date = Number(video.date || video.created_at || 0);
+  return {
+    source: "VK Видео",
+    priority: 0,
+    title: clean(video.title) || "Видео без названия",
+    author: clean(author),
+    thumbnail,
+    publishedAt: date > 0 ? new Date(date * 1000).toISOString().slice(0, 10) : "",
+    url: "https://vkvideo.ru/video" + ownerId + "_" + id,
+    duration,
+    discovery: "Анонимный публичный поиск VK Видео",
+  };
+}
+
+async function searchVK(q) {
+  const token = await getVkAnonymousToken();
+  const params = new URLSearchParams({
+    v: VK_WEB_API_VERSION,
+    client_id: VK_WEB_CLIENT_ID,
+    count: "30",
+    q,
+    content_type: "video",
+    access_token: token,
+  });
+  const address = "https://api.vkvideo.ru/method/catalog.getVideoSearchWeb2?" + params;
+  let response = await vkWebJson(address, undefined, token);
+  const collected = [];
+  const seen = new Set();
+  const addPage = (page) => {
+    const catalogVideos = Array.isArray(page?.catalog_videos) ? page.catalog_videos : [];
+    for (const wrapper of catalogVideos) {
+      const video = wrapper?.video;
+      const item = normalizeVkWebVideo(video);
+      if (!item || seen.has(item.url)) continue;
+      seen.add(item.url);
+      collected.push(item);
+    }
+  };
+  addPage(response);
+  let section = response?.section || response?.catalog?.sections?.[0] || null;
+  for (let page = 0; page < 2 && section?.id && section?.next_from; page++) {
+    const next = await vkWebJson(
+      "https://api.vkvideo.ru/method/catalog.getSection?v=" + VK_WEB_API_VERSION + "&client_id=" + VK_WEB_CLIENT_ID,
+      { section_id: section.id, start_from: section.next_from },
+      token
+    );
+    addPage(next);
+    section = next?.section || null;
+  }
+  if (collected.length) return collected;
   return searchIndexedVideos(q, "vk");
 }
 
