@@ -1,6 +1,8 @@
 {
+  "buildCommand": "npm run build",
+  "outputDirectory": "www",
   "functions": {
-    "api/*.mjs": {
+    "api/*.js": {
       "maxDuration": 30
     }
   }
