@@ -23,24 +23,22 @@ async function searchIndexedVideos(q, provider) {
   };
   const config = configs[provider];
   const searchQuery = config.query + " " + q;
-  const url = "https://www.bing.com/search?" + new URLSearchParams({ format: "rss", q: searchQuery, count: "20" });
-  const response = await fetch(url, {
-    headers: { accept: "application/rss+xml, application/xml, text/xml, */*", "user-agent": "Mozilla/5.0 (compatible; NaydiReshenie/1.0; +https://naydi-reshenie.vercel.app)" },
-    signal: AbortSignal.timeout(7000),
-  });
-  if (!response.ok) throw new Error("Bing RSS HTTP " + response.status);
-  const xml = await response.text();
-  const blocks = xml.match(/<item(?:\s[^>]*)?>[\s\S]*?<\/item>/gi) || [];
   const output = [];
-  for (const block of blocks) {
-    const title = xmlTag(block, "title");
-    const link = xmlTag(block, "link");
-    const description = xmlTag(block, "description");
-    if (!title || !link || !config.domains.some((domain) => link.includes(domain))) continue;
-    if (provider === "instagram" && !/instagram\.com\/reel\//i.test(link)) continue;
-    const canonical = link.split("?")[0];
-    if (output.some((item) => item.url === canonical)) continue;
-    const pubDate = xmlTag(block, "pubDate");
+  const addResult = (title, rawUrl, description = "", pubDate = "") => {
+    if (!title || !rawUrl) return;
+    let url = rawUrl;
+    try {
+      const parsed = new URL(rawUrl, "https://html.duckduckgo.com");
+      if (parsed.hostname.endsWith("duckduckgo.com") && parsed.searchParams.has("uddg")) {
+        url = decodeURIComponent(parsed.searchParams.get("uddg"));
+      } else {
+        url = parsed.href;
+      }
+    } catch { return; }
+    if (!/^https?:\/\//i.test(url) || !config.domains.some(domain => url.includes(domain))) return;
+    if (provider === "instagram" && !/instagram\.com\/reel\//i.test(url)) return;
+    const canonical = url.split("?")[0];
+    if (output.some(item => item.url === canonical)) return;
     const date = pubDate ? Date.parse(pubDate) : NaN;
     output.push({
       source: config.source,
@@ -53,6 +51,34 @@ async function searchIndexedVideos(q, provider) {
       description: clean(description).slice(0, 240),
       discovery: "Публичный поисковый индекс",
     });
+  };
+
+  try {
+    const url = "https://www.bing.com/search?" + new URLSearchParams({ format: "rss", q: searchQuery, count: "20" });
+    const response = await fetch(url, {
+      headers: { accept: "application/rss+xml, application/xml, text/xml, */*", "user-agent": "Mozilla/5.0 (compatible; NaydiReshenie/1.0; +https://naydi-reshenie.vercel.app)" },
+      signal: AbortSignal.timeout(6000),
+    });
+    if (response.ok) {
+      const xml = await response.text();
+      const blocks = xml.match(/<item(?:\s[^>]*)?>[\s\S]*?<\/item>/gi) || [];
+      for (const block of blocks) addResult(xmlTag(block, "title"), xmlTag(block, "link"), xmlTag(block, "description"), xmlTag(block, "pubDate"));
+    }
+  } catch { }
+
+  if (!output.length) {
+    try {
+      const url = "https://html.duckduckgo.com/html/?" + new URLSearchParams({ q: searchQuery });
+      const response = await fetch(url, {
+        headers: { accept: "text/html,application/xhtml+xml", "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36" },
+        signal: AbortSignal.timeout(7000),
+      });
+      if (response.ok) {
+        const html = await response.text();
+        const matches = [...html.matchAll(/<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)];
+        for (const match of matches) addResult(match[2], match[1]);
+      }
+    } catch { }
   }
   return output.slice(0, 10);
 }
