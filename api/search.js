@@ -19,7 +19,10 @@ async function searchIndexedVideos(q, provider) {
   const configs = {
     vk: { source: "VK Клипы", domains: ["vk.com/clip", "vkvideo.ru/clip"], query: "(site:vk.com/clip OR site:vkvideo.ru/clip)" },
     rutube: { source: "RUTUBE", domains: ["rutube.ru/video/"], query: "site:rutube.ru/video/" },
-    instagram: { source: "Instagram", domains: ["instagram.com/reel/"], query: "site:instagram.com/reel/" },
+    instagram: { source: "Instagram Reels", domains: ["instagram.com/reel/"], query: "site:instagram.com/reel/" },
+    dzen: { source: "Дзен", domains: ["dzen.ru/video/watch/", "dzen.ru/shorts/"], query: "(site:dzen.ru/video/watch OR site:dzen.ru/shorts)" },
+    ok: { source: "OK Видео", domains: ["ok.ru/video/", "ok.ru/videoembed/"], query: "(site:ok.ru/video OR site:ok.ru/videoembed)" },
+    yappy: { source: "Yappy", domains: ["yappy.media/"], query: "site:yappy.media" },
   };
   const config = configs[provider];
   const searchQuery = config.query + " " + q;
@@ -42,7 +45,7 @@ async function searchIndexedVideos(q, provider) {
     const date = pubDate ? Date.parse(pubDate) : NaN;
     output.push({
       source: config.source,
-      priority: provider === "vk" ? 0 : provider === "rutube" ? 1 : 3,
+      priority: provider === "vk" ? 0 : provider === "rutube" ? 1 : provider === "dzen" ? 2 : provider === "ok" ? 3 : provider === "yappy" ? 4 : 5,
       title: clean(title) || "Видео без названия",
       author: config.source,
       thumbnail: "",
@@ -369,6 +372,44 @@ async function searchInstagram(q) {
   return searchIndexedVideos(q, "instagram");
 }
 
+async function searchDzen(q) {
+  return searchIndexedVideos(q, "dzen");
+}
+
+async function searchOK(q) {
+  return searchIndexedVideos(q, "ok");
+}
+
+async function searchYappy(q) {
+  return searchIndexedVideos(q, "yappy");
+}
+
+async function searchPeerTube(q) {
+  const params = new URLSearchParams({ search: q, count: "15", sort: "-match" });
+  const response = await fetch("https://sepiasearch.org/api/v1/search/videos?" + params, {
+    headers: { accept: "application/json", "user-agent": "NaydiReshenie/1.0" },
+    signal: AbortSignal.timeout(7000),
+  });
+  if (!response.ok) throw new Error("PeerTube index HTTP " + response.status);
+  const payload = await response.json();
+  return (payload.data || []).map(item => {
+    const duration = Number(item.duration || 0);
+    if (duration > 180) return null;
+    const host = item.account?.host || item.channel?.host || item.host;
+    const uuid = item.uuid || item.shortUUID;
+    if (!host || !uuid) return null;
+    return {
+      source: "PeerTube", priority: 5,
+      title: clean(item.name) || "Видео без названия",
+      author: clean(item.account?.displayName || item.channel?.displayName || item.account?.name || "PeerTube"),
+      thumbnail: item.thumbnailPath ? new URL(item.thumbnailPath, "https://" + host).href : "",
+      publishedAt: item.publishedAt ? String(item.publishedAt).slice(0, 10) : "",
+      duration,
+      url: "https://" + host + "/videos/watch/" + uuid,
+    };
+  }).filter(Boolean);
+}
+
 async function searchYouTube(q) {
   const key = process.env.YOUTUBE_API_KEY;
   if (!key) return [];
@@ -392,21 +433,21 @@ async function run(request) {
   if (request.method !== "GET") return json({ results: [], message: "Метод не поддерживается." }, 405);
   const q = clean(new URL(request.url).searchParams.get("q"));
   if (q.length < 3 || q.length > 160) return json({ results: [], configuredSources: [], message: "Введите запрос длиной от 3 до 160 символов." }, 400);
-  const jobs = await Promise.allSettled([searchVK(q), searchRutube(q), searchYouTube(q), searchInstagram(q)]);
-  const names = ["VK Видео", "RUTUBE", "YouTube", "Instagram"];
+  const jobs = await Promise.allSettled([searchVK(q), searchRutube(q), searchDzen(q), searchOK(q), searchYappy(q), searchPeerTube(q), searchYouTube(q), searchInstagram(q)]);
+  const names = ["VK Клипы", "RUTUBE", "Дзен", "OK Видео", "Yappy", "PeerTube", "YouTube", "Instagram Reels"];
   const results = jobs.flatMap((job) => job.status === "fulfilled" ? job.value : []);
   const failedSources = jobs.flatMap((job, index) => job.status === "rejected" ? [names[index]] : []);
   results.sort((a, b) => a.priority - b.priority || (Date.parse(b.publishedAt || "") || 0) - (Date.parse(a.publishedAt || "") || 0));
   const rutubeDiag = jobs[1].status === "fulfilled" ? jobs[1].value.diagnostics : { error: String(jobs[1].reason?.message || jobs[1].reason) };
-  const configuredSources = ["VK Клипы", "RUTUBE", "Instagram"];
+  const configuredSources = ["VK Клипы", "RUTUBE", "Дзен", "OK Видео", "Yappy", "PeerTube", "Instagram Reels"];
   if (process.env.YOUTUBE_API_KEY) configuredSources.push("YouTube");
   return json({
     results: results.slice(0, 40), configuredSources, failedSources,
-    sourceDiagnostics: { vk: jobs[0].status === "fulfilled" ? jobs[0].value.diagnostics : { error: String(jobs[0].reason?.message || jobs[0].reason) }, rutube: rutubeDiag },
+    sourceDiagnostics: Object.fromEntries(names.map((name, index) => [name, jobs[index].status === "fulfilled" ? (jobs[index].value.diagnostics || { resultCount: jobs[index].value.length }) : { error: String(jobs[index].reason?.message || jobs[index].reason) }])),
     missingSources: [
       !process.env.VK_ACCESS_TOKEN ? "VK API напрямую недоступен без пользовательского токена; включён поиск по публичному индексу" : null,
       !process.env.YOUTUBE_API_KEY ? "YouTube API не подключён" : null,
-      "Instagram: публичные Reels из поискового индекса; официальный API требует отдельной авторизации и одобрения Meta",
+      "Дзен, OK, Yappy и Instagram: публичный поисковый индекс; доступность выдачи зависит от индексации площадкой",
     ].filter(Boolean),
     message: results.length ? "" : "Площадки не вернули индексируемые видео по этому запросу. Попробуйте более короткую формулировку или откройте поиск на самой площадке.",
     partialFailure: failedSources.length > 0,
