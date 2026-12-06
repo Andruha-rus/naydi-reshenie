@@ -71,7 +71,7 @@ async function searchYouTube(q) {
 }
 
 async function run(request) {
-    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { "access-control-allow-origin": "*", "access-control-allow-methods": "GET, OPTIONS", "access-control-allow-headers": "content-type" } });
+    if (request.method === "OPTIONS") return json(null, 204);
     if (request.method !== "GET") return json({ results: [], message: "Метод не поддерживается." }, 405);
     const q = clean(new URL(request.url).searchParams.get("q"));
     if (q.length < 3 || q.length > 160) return json({ results: [], configuredSources: [], message: "Введите запрос длиной от 3 до 160 символов." }, 400);
@@ -93,7 +93,8 @@ async function run(request) {
 
 export default async function handler(req, res) {
   try {
-    const result = await run({ method: req.method, url: req.url });
+    const host = req.headers.host || "localhost";
+    const result = await run({ method: req.method, url: new URL(req.url, "https://" + host).toString() });
     res.setHeader("Cache-Control", "public, max-age=30, stale-while-revalidate=60");
     res.setHeader("Access-Control-Allow-Origin", "*");
     return res.status(result.status).json(result.body);
