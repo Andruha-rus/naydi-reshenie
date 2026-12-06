@@ -51,6 +51,7 @@ async function searchRutube(q) {
       thumbnail: typeof thumbnail === "string" ? thumbnail : first(thumbnail?.url, ""),
       publishedAt: Number.isFinite(date) ? new Date(date).toISOString().slice(0, 10) : "",
       url: "https://rutube.ru/video/" + encodeURIComponent(String(id)) + "/",
+      embedUrl: "https://rutube.ru/play/embed/" + encodeURIComponent(String(id)) + "/",
     };
   }).filter(Boolean);
 }
