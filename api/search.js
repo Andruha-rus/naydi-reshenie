@@ -247,14 +247,12 @@ async function searchVK(q) {
 
 async function searchRutube(q) {
   const attempts = [
-    { params: { query: q, page: "1", limit: "20" }, label: "limit=20" },
-    { params: { query: q, page: "1" }, label: "without-limit" },
+    { params: { query: q, page: "1", limit: "30" }, label: "public-client-limit=30" },
+    { params: { query: q, page: "1", limit: "30", "filter[duration]": "short" }, label: "short-duration-filter" },
   ];
   const headers = {
     accept: "application/json",
-    "accept-language": "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7",
     "user-agent": "0W-Tube/1.0 Android",
-    referer: "https://rutube.ru/", origin: "https://rutube.ru",
   };
   const diagnostics = [];
   let payload = null, items = [], responseStatus = 0;
@@ -276,12 +274,15 @@ async function searchRutube(q) {
     const thumbnail = first(item.thumbnail_url, item.thumbnail, item.picture, item.preview_url, item.image_url, item.cover, item.thumbnails?.[0]?.url, item.thumbnail?.url, item.images?.[0]?.url, "");
     const published = first(item.publication_ts, item.created_ts, item.created_at, item.published_at);
     const date = published ? Date.parse(published) : NaN;
+    const duration = Number(item.duration || 0);
+    if (duration > 180) return null;
     return {
       source: "RUTUBE", priority: 1,
       title: clean(first(item.title, item.name, entry.title)) || "Видео без названия",
       author: clean(first(item.author?.name, item.author?.title, item.channel?.name, item.channel?.title, item.author_name, item.owner?.name, "RUTUBE")),
       thumbnail: typeof thumbnail === "string" ? thumbnail : first(thumbnail?.url, ""),
       publishedAt: Number.isFinite(date) ? new Date(date).toISOString().slice(0, 10) : "",
+      duration,
       url: "https://rutube.ru/video/" + encodeURIComponent(String(id)) + "/",
       embedUrl: "https://rutube.ru/play/embed/" + encodeURIComponent(String(id)) + "/",
     };
