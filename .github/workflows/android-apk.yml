@@ -44,7 +44,7 @@ jobs:
           APP_API_BASE: ${{ vars.APP_API_BASE }}
         run: |
           if [ -z "$APP_API_BASE" ]; then
-            echo "::error::Set the GitHub Actions variable APP_API_BASE to the deployed Vercel backend URL before building a searchable APK."
+            echo "::error::Set the GitHub Actions variable APP_API_BASE to the deployed Netlify site URL before building a searchable APK."
             exit 1
           fi
 
