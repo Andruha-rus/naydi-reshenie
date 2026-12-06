@@ -61,7 +61,7 @@ jobs:
           APP_API_BASE: ${{ vars.APP_API_BASE || 'https://naydi-reshenie.vercel.app' }}
         run: |
           node --input-type=module <<'NODE'
-          const base = process.env.APP_API_BASE.replace(/\\/$/, "");
+          const base = process.env.APP_API_BASE.replace(/\/$/, "");
           const healthResponse = await fetch(base + "/api/health");
           if (!healthResponse.ok) throw new Error("Health check HTTP " + healthResponse.status);
           const health = await healthResponse.json();
