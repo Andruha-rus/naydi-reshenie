@@ -1,0 +1,6 @@
+{
+  "appId": "ru.naydireshenie.app",
+  "appName": "Найди решение",
+  "webDir": "www",
+  "bundledWebRuntime": false
+}
