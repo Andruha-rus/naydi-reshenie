@@ -6,7 +6,7 @@ export default function handler(req, res) {
     version: process.env.VERCEL_GIT_COMMIT_SHA || "unknown",
     sources: {
       vk: true,
-      vkMode: "anonymous public VK Video search",
+      vkMode: "anonymous public VK Clips search",
       rutube: true,
       instagram: true,
       instagramMode: "public indexed Reels",
