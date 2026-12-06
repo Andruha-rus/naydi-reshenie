@@ -1,4 +1,4 @@
-# Retry Pages deployment after enabling GitHub Pages
+# Publish the iPhone web app to GitHub Pages
 name: Publish iPhone web app
 
 on:
@@ -42,7 +42,7 @@ jobs:
       - name: Build web app
         run: npm run build
         env:
-          APP_API_BASE: "https://naydi-reshenie.pages.dev"
+          APP_API_BASE: ""
           APP_SEARCH_PATH: "/api/search"
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
