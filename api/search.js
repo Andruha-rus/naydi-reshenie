@@ -185,9 +185,9 @@ async function searchRutube(q) {
     { params: { query: q, page: "1" }, label: "without-limit" },
   ];
   const headers = {
-    accept: "application/json, text/plain, */*",
+    accept: "application/json",
     "accept-language": "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7",
-    "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "user-agent": "0W-Tube/1.0 Android",
     referer: "https://rutube.ru/", origin: "https://rutube.ru",
   };
   const diagnostics = [];
