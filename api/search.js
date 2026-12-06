@@ -26,7 +26,7 @@ async function searchIndexedVideos(q, provider) {
   const url = "https://www.bing.com/search?" + new URLSearchParams({ format: "rss", q: searchQuery, count: "20" });
   const response = await fetch(url, {
     headers: { accept: "application/rss+xml, application/xml, text/xml, */*", "user-agent": "Mozilla/5.0 (compatible; NaydiReshenie/1.0; +https://naydi-reshenie.vercel.app)" },
-    signal: AbortSignal.timeout(9000),
+    signal: AbortSignal.timeout(7000),
   });
   if (!response.ok) throw new Error("Bing RSS HTTP " + response.status);
   const xml = await response.text();
@@ -76,7 +76,7 @@ async function getVkAnonymousToken() {
       referer: "https://vkvideo.ru/",
     },
     body: new URLSearchParams({ client_id: VK_WEB_CLIENT_ID }),
-    signal: AbortSignal.timeout(9000),
+    signal: AbortSignal.timeout(7000),
   });
   if (!response.ok) throw new Error("VK anonymous session HTTP " + response.status);
   const payload = await response.json();
@@ -101,7 +101,7 @@ async function vkWebJson(url, body, token) {
       ...(isPost ? { "content-type": "application/x-www-form-urlencoded; charset=UTF-8" } : {}),
     },
     body: isPost ? new URLSearchParams({ ...body, access_token: token }) : undefined,
-    signal: AbortSignal.timeout(10000),
+    signal: AbortSignal.timeout(7000),
   });
   if (!response.ok) throw new Error("VK Video HTTP " + response.status);
   const payload = await response.json();
@@ -166,7 +166,7 @@ async function searchVK(q) {
   };
   addPage(response);
   let section = response?.section || response?.catalog?.sections?.[0] || null;
-  for (let page = 0; page < 2 && section?.id && section?.next_from; page++) {
+  for (let page = 0; page < 1 && section?.id && section?.next_from; page++) {
     const next = await vkWebJson(
       "https://api.vkvideo.ru/method/catalog.getSection?v=" + VK_WEB_API_VERSION + "&client_id=" + VK_WEB_CLIENT_ID,
       { section_id: section.id, start_from: section.next_from },
@@ -194,7 +194,7 @@ async function searchRutube(q) {
   let payload = null, items = [], responseStatus = 0;
   for (const attempt of attempts) {
     const params = new URLSearchParams(attempt.params);
-    const response = await fetch("https://rutube.ru/api/search/video/?" + params, { headers, signal: AbortSignal.timeout(9000) });
+    const response = await fetch("https://rutube.ru/api/search/video/?" + params, { headers, signal: AbortSignal.timeout(6000) });
     responseStatus = response.status;
     if (!response.ok) { diagnostics.push({ attempt: attempt.label, httpStatus: response.status }); continue; }
     payload = await response.json();
