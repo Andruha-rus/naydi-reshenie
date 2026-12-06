@@ -48,5 +48,15 @@ jobs:
           command: |
             pages project create naydi-reshenie --production-branch main || true
             pages deploy ./www --project-name=naydi-reshenie --branch=main
+
+      - name: Configure VK token (optional)
         env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           VK_ACCESS_TOKEN: ${{ secrets.VK_ACCESS_TOKEN }}
+        run: |
+          if [ -n "$VK_ACCESS_TOKEN" ]; then
+            printf '%s' "$VK_ACCESS_TOKEN" | npx --yes wrangler pages secret put VK_ACCESS_TOKEN --project-name=naydi-reshenie
+          else
+            echo "VK token not set; RUTUBE search remains enabled."
+          fi
