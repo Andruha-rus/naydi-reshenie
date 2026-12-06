@@ -290,13 +290,33 @@ async function searchRutube(q) {
   if (!normalized.length) {
     try {
       const feedUrl = "https://rutube.ru/api/feeds/shorts/?" + new URLSearchParams({ page: "1", limit: "30" });
-      const feedResponse = await fetch(feedUrl, { headers, signal: AbortSignal.timeout(6000) });
+      const feedResponse = await fetch(feedUrl, { headers, signal: AbortSignal.timeout(5000) });
       let feedCount = 0;
       let feedParsed = 0;
+      let feedKeys = [];
+      let resourceUrls = [];
       if (feedResponse.ok) {
         const feedPayload = await feedResponse.json();
+        feedKeys = Object.keys(feedPayload || {}).slice(0, 25);
         const feedLists = [feedPayload?.results, feedPayload?.items, feedPayload?.data?.results, feedPayload?.data?.items, feedPayload?.videos, feedPayload?.data].filter(Array.isArray);
-        const feedItems = feedLists.find(list => list.length > 0) || feedLists[0] || [];
+        let feedItems = feedLists.find(list => list.length > 0) || feedLists[0] || [];
+        const resources = (feedPayload?.tabs || []).flatMap(tab => tab?.resources || []).filter(resource => resource?.url);
+        resourceUrls = resources.slice(0, 3).map(resource => resource.url);
+        if (!feedItems.length && resources.length) {
+          const resourceResponses = await Promise.allSettled(resources.slice(0, 2).map(async resource => {
+            const resourceUrl = new URL(resource.url, "https://rutube.ru").href;
+            const response = await fetch(resourceUrl, { headers, signal: AbortSignal.timeout(5000) });
+            if (!response.ok) throw new Error("Shorts resource HTTP " + response.status);
+            return response.json();
+          }));
+          for (const result of resourceResponses) {
+            if (result.status !== "fulfilled") continue;
+            const data = result.value;
+            const lists = [data?.results, data?.items, data?.data?.results, data?.data?.items, data?.videos, Array.isArray(data) ? data : null].filter(Array.isArray);
+            const list = lists.find(items => items.length > 0) || lists[0] || [];
+            if (list.length) { feedItems = list; break; }
+          }
+        }
         feedCount = feedItems.length;
         const terms = q.toLocaleLowerCase("ru").split(/\s+/).filter(term => term.length >= 3);
         for (const entry of feedItems) {
@@ -323,7 +343,7 @@ async function searchRutube(q) {
         }
         feedParsed = normalized.length;
       }
-      diagnostics.push({ attempt: "shorts-feed-fallback", httpStatus: feedResponse.status, rawCount: feedCount, parsedCount: feedParsed });
+      diagnostics.push({ attempt: "shorts-feed-fallback", httpStatus: feedResponse.status, payloadKeys: feedKeys, resources: resourceUrls, rawCount: feedCount, parsedCount: feedParsed });
     } catch (error) {
       diagnostics.push({ attempt: "shorts-feed-fallback", error: String(error?.message || error) });
     }
