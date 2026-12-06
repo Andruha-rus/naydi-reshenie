@@ -1,9 +1,6 @@
 const clean = (value) => String(value ?? "").replace(/[<>]/g, "").trim();
 const first = (...values) => values.find((value) => value !== undefined && value !== null && String(value).trim() !== "");
-const json = (body, status = 200) => new Response(JSON.stringify(body), {
-  status,
-  headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=30, stale-while-revalidate=60", "access-control-allow-origin": "*" },
-});
+const json = (body, status = 200) => ({ body, status });
 
 async function searchVK(q) {
   const token = process.env.VK_ACCESS_TOKEN;
@@ -73,8 +70,7 @@ async function searchYouTube(q) {
   }));
 }
 
-export default {
-  async fetch(request) {
+async function run(request) {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { "access-control-allow-origin": "*", "access-control-allow-methods": "GET, OPTIONS", "access-control-allow-headers": "content-type" } });
     if (request.method !== "GET") return json({ results: [], message: "Метод не поддерживается." }, 405);
     const q = clean(new URL(request.url).searchParams.get("q"));
@@ -93,5 +89,15 @@ export default {
       message: results.length ? "" : !process.env.VK_ACCESS_TOKEN ? "RUTUBE не вернул видео. Для полноценного поиска VK добавьте VK_ACCESS_TOKEN в переменные окружения Vercel." : "Источники не вернули видео. Попробуйте изменить запрос.",
       partialFailure: failedSources.length > 0,
     });
-  },
-};
+}
+
+export default async function handler(req, res) {
+  try {
+    const result = await run({ method: req.method, url: req.url });
+    res.setHeader("Cache-Control", "public, max-age=30, stale-while-revalidate=60");
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    return res.status(result.status).json(result.body);
+  } catch (error) {
+    return res.status(500).json({ results: [], message: "Ошибка сервера поиска.", error: String(error?.message || error) });
+  }
+}
