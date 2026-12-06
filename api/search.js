@@ -69,7 +69,7 @@ async function searchIndexedVideos(q, provider) {
     const url = "https://www.bing.com/search?" + new URLSearchParams({ format: "rss", q: searchQuery, count: "20" });
     const response = await fetch(url, {
       headers: { accept: "application/rss+xml, application/xml, text/xml, */*", "user-agent": "Mozilla/5.0 (compatible; NaydiReshenie/1.0; +https://naydi-reshenie.vercel.app)" },
-      signal: AbortSignal.timeout(4000),
+      signal: AbortSignal.timeout(3000),
     });
     if (response.ok) {
       const xml = await response.text();
@@ -83,7 +83,7 @@ async function searchIndexedVideos(q, provider) {
       const url = "https://yandex.com/search/?" + new URLSearchParams({ text: searchQuery });
       const response = await fetch(url, {
         headers: { accept: "text/html,application/xhtml+xml", "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36" },
-        signal: AbortSignal.timeout(4000),
+        signal: AbortSignal.timeout(3000),
       });
       if (response.ok) {
         const html = await response.text();
@@ -98,7 +98,7 @@ async function searchIndexedVideos(q, provider) {
       const url = "https://html.duckduckgo.com/html/?" + new URLSearchParams({ q: searchQuery });
       const response = await fetch(url, {
         headers: { accept: "text/html,application/xhtml+xml", "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36" },
-        signal: AbortSignal.timeout(5000),
+        signal: AbortSignal.timeout(3000),
       });
       if (response.ok) {
         const html = await response.text();
@@ -312,7 +312,7 @@ async function searchRutube(q) {
   let payload = null, items = [], responseStatus = 0;
   for (const attempt of attempts) {
     const params = new URLSearchParams(attempt.params);
-    const response = await fetch("https://rutube.ru/api/search/video/?" + params, { headers, signal: AbortSignal.timeout(4000) });
+    const response = await fetch("https://rutube.ru/api/search/video/?" + params, { headers, signal: AbortSignal.timeout(3000) });
     responseStatus = response.status;
     if (!response.ok) { diagnostics.push({ attempt: attempt.label, httpStatus: response.status }); continue; }
     payload = await response.json();
@@ -344,7 +344,7 @@ async function searchRutube(q) {
   if (!normalized.length) {
     try {
       const feedUrl = "https://rutube.ru/api/feeds/shorts/?" + new URLSearchParams({ page: "1", limit: "30" });
-      const feedResponse = await fetch(feedUrl, { headers, signal: AbortSignal.timeout(4000) });
+      const feedResponse = await fetch(feedUrl, { headers, signal: AbortSignal.timeout(3000) });
       let feedCount = 0;
       let feedParsed = 0;
       let feedKeys = [];
@@ -360,7 +360,7 @@ async function searchRutube(q) {
         if (!feedItems.length && resources.length) {
           const resourceResponses = await Promise.allSettled(resources.slice(0, 2).map(async resource => {
             const resourceUrl = new URL(resource.url, "https://rutube.ru").href;
-            const response = await fetch(resourceUrl, { headers, signal: AbortSignal.timeout(4000) });
+            const response = await fetch(resourceUrl, { headers, signal: AbortSignal.timeout(3000) });
             if (!response.ok) throw new Error("Shorts resource HTTP " + response.status);
             return response.json();
           }));
@@ -408,7 +408,7 @@ async function searchRutube(q) {
       const pageUrl = "https://rutube.ru/search/?" + new URLSearchParams({ query: q });
       const pageResponse = await fetch(pageUrl, {
         headers: { accept: "text/html,application/xhtml+xml", "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36", referer: "https://rutube.ru/" },
-        signal: AbortSignal.timeout(4000),
+        signal: AbortSignal.timeout(3000),
       });
       let pageMatches = 0;
       if (pageResponse.ok) {
