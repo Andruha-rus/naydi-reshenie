@@ -67,6 +67,8 @@ async function searchIndexedVideos(q, provider) {
       publishedAt: Number.isFinite(date) ? new Date(date).toISOString().slice(0, 10) : "",
       ...(provider === "rutube" ? { duration } : {}),
       url: canonical,
+      ...(provider === "vk" && canonical.match(/\/clip(-?\d+)_([0-9]+)/i) ? { embedUrl: "https://vk.com/video_ext.php?oid=" + canonical.match(/\/clip(-?\d+)_([0-9]+)/i)[1] + "&id=" + canonical.match(/\/clip(-?\d+)_([0-9]+)/i)[2] + "&hd=2" } : {}),
+      ...(provider === "youtube" && canonical.match(/\/shorts\/([a-zA-Z0-9_-]+)/) ? { embedUrl: "https://www.youtube-nocookie.com/embed/" + canonical.match(/\/shorts\/([a-zA-Z0-9_-]+)/)[1] } : {}),
       description: clean(description).slice(0, 240),
       discovery: "Публичный поисковый индекс",
     });
@@ -223,6 +225,7 @@ function normalizeVkWebVideo(video) {
     thumbnail,
     publishedAt: date > 0 ? new Date(date * 1000).toISOString().slice(0, 10) : "",
     url: "https://vkvideo.ru/clip" + ownerId + "_" + id,
+    embedUrl: "https://vk.com/video_ext.php?oid=" + ownerId + "&id=" + id + "&hd=2",
     duration,
     discovery: "Анонимный публичный поиск VK Видео",
   };
