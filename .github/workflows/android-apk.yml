@@ -40,13 +40,14 @@ jobs:
       - name: Install dependencies
         run: npm install
 
-      - name: Validate backend configuration
+      - name: Check backend configuration
         env:
           APP_API_BASE: ${{ vars.APP_API_BASE }}
         run: |
           if [ -z "$APP_API_BASE" ]; then
-            echo "::error::Set the GitHub Actions variable APP_API_BASE to the deployed Cloudflare Pages URL before building a searchable APK."
-            exit 1
+            echo "::warning::APP_API_BASE is not configured. APK will build for UI testing; online search needs the backend URL."
+          else
+            echo "Backend configured: $APP_API_BASE"
           fi
 
       - name: Prepare app assets
