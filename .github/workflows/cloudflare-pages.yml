@@ -48,3 +48,5 @@ jobs:
           command: |
             pages project create naydi-reshenie --production-branch main || true
             pages deploy ./www --project-name=naydi-reshenie --branch=main
+        env:
+          VK_ACCESS_TOKEN: ${{ secrets.VK_ACCESS_TOKEN }}
