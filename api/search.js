@@ -18,7 +18,7 @@ function xmlTag(block, tag) {
 async function searchIndexedVideos(q, provider) {
   const configs = {
     vk: { source: "VK Клипы", domains: ["vk.com/clip", "vkvideo.ru/clip"], query: "(site:vk.com/clip OR site:vkvideo.ru/clip)" },
-    rutube: { source: "RUTUBE", domains: ["rutube.ru/video/"], query: "site:rutube.ru/video/" },
+    rutube: { source: "RUTUBE", domains: ["rutube.ru/video/", "rutube.ru/shorts/"], query: "(site:rutube.ru/video OR site:rutube.ru/shorts)" },
     instagram: { source: "Instagram Reels", domains: ["instagram.com/reel/"], query: "site:instagram.com/reel/" },
     youtube: { source: "YouTube Shorts", domains: ["youtube.com/shorts/"], query: "site:youtube.com/shorts/" },
     dzen: { source: "Дзен", domains: ["dzen.ru/video/watch/", "dzen.ru/shorts/"], query: "(site:dzen.ru/video/watch OR site:dzen.ru/shorts)" },
@@ -35,6 +35,9 @@ async function searchIndexedVideos(q, provider) {
       const parsed = new URL(rawUrl, "https://html.duckduckgo.com");
       if (parsed.hostname.endsWith("duckduckgo.com") && parsed.searchParams.has("uddg")) {
         url = parsed.searchParams.get("uddg");
+      } else if (parsed.hostname.includes("yandex.")) {
+        const target = ["url", "target", "r", "u"].map(key => parsed.searchParams.get(key)).find(value => value && /^https?:\/\//i.test(value));
+        url = target || parsed.href;
       } else {
         url = parsed.href;
       }
