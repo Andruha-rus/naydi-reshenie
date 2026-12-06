@@ -2,30 +2,89 @@ const clean = (value) => String(value ?? "").replace(/[<>]/g, "").trim();
 const first = (...values) => values.find((value) => value !== undefined && value !== null && String(value).trim() !== "");
 const json = (body, status = 200) => ({ body, status });
 
+function decodeXml(value = "") {
+  return String(value).replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)));
+}
+function stripHtml(value = "") {
+  return decodeXml(value).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+}
+function xmlTag(block, tag) {
+  const match = block.match(new RegExp("<" + tag + "(?:\\s[^>]*)?>([\\s\\S]*?)</" + tag + ">", "i"));
+  return match ? stripHtml(match[1]) : "";
+}
+async function searchIndexedVideos(q, provider) {
+  const configs = {
+    vk: { source: "VK Видео", domains: ["vk.com/video", "vkvideo.ru/video", "vk.com/clip", "vkvideo.ru/clip"], query: "(site:vk.com/video OR site:vkvideo.ru/video OR site:vk.com/clip OR site:vkvideo.ru/clip)" },
+    rutube: { source: "RUTUBE", domains: ["rutube.ru/video/"], query: "site:rutube.ru/video/" },
+    instagram: { source: "Instagram", domains: ["instagram.com/reel/"], query: "site:instagram.com/reel/" },
+  };
+  const config = configs[provider];
+  const searchQuery = config.query + " " + q;
+  const url = "https://www.bing.com/search?" + new URLSearchParams({ format: "rss", q: searchQuery, count: "20" });
+  const response = await fetch(url, {
+    headers: { accept: "application/rss+xml, application/xml, text/xml, */*", "user-agent": "Mozilla/5.0 (compatible; NaydiReshenie/1.0; +https://naydi-reshenie.vercel.app)" },
+    signal: AbortSignal.timeout(9000),
+  });
+  if (!response.ok) throw new Error("Bing RSS HTTP " + response.status);
+  const xml = await response.text();
+  const blocks = xml.match(/<item(?:\s[^>]*)?>[\s\S]*?<\/item>/gi) || [];
+  const output = [];
+  for (const block of blocks) {
+    const title = xmlTag(block, "title");
+    const link = xmlTag(block, "link");
+    const description = xmlTag(block, "description");
+    if (!title || !link || !config.domains.some((domain) => link.includes(domain))) continue;
+    if (provider === "instagram" && !/instagram\.com\/reel\//i.test(link)) continue;
+    const canonical = link.split("?")[0];
+    if (output.some((item) => item.url === canonical)) continue;
+    const pubDate = xmlTag(block, "pubDate");
+    const date = pubDate ? Date.parse(pubDate) : NaN;
+    output.push({
+      source: config.source,
+      priority: provider === "vk" ? 0 : provider === "rutube" ? 1 : 3,
+      title: clean(title) || "Видео без названия",
+      author: config.source,
+      thumbnail: "",
+      publishedAt: Number.isFinite(date) ? new Date(date).toISOString().slice(0, 10) : "",
+      url: canonical,
+      description: clean(description).slice(0, 240),
+      discovery: "Публичный поисковый индекс",
+    });
+  }
+  return output.slice(0, 10);
+}
+
 async function searchVK(q) {
   const token = process.env.VK_ACCESS_TOKEN;
-  if (!token) return [];
-  const params = new URLSearchParams({ q, count: "20", sort: "2", adult: "0", extended: "1", access_token: token, v: "5.199" });
-  const response = await fetch("https://api.vk.com/method/video.search?" + params);
-  if (!response.ok) throw new Error("VK API HTTP " + response.status);
-  const payload = await response.json();
-  if (payload.error) throw new Error(payload.error.error_msg || "VK API error");
-  const data = payload.response || {};
-  return (data.items || []).map((item) => {
-    const images = item.image || [];
-    const ownerId = Number(item.owner_id || 0);
-    const profile = (data.profiles || []).find((p) => p.id === ownerId);
-    const group = (data.groups || []).find((g) => g.id === Math.abs(ownerId));
-    return {
-      source: "VK Видео", priority: 0,
-      title: clean(item.title) || "Видео без названия",
-      author: clean(group?.name || [profile?.first_name, profile?.last_name].filter(Boolean).join(" ")) || "VK Видео",
-      thumbnail: images.length ? images[images.length - 1].url || "" : "",
-      publishedAt: item.date ? new Date(item.date * 1000).toISOString().slice(0, 10) : "",
-      url: "https://vk.com/video" + ownerId + "_" + item.id,
-    };
-  });
+  if (token) {
+    const params = new URLSearchParams({ q, count: "20", sort: "2", adult: "0", extended: "1", access_token: token, v: "5.199" });
+    const response = await fetch("https://api.vk.com/method/video.search?" + params, { signal: AbortSignal.timeout(9000) });
+    if (!response.ok) throw new Error("VK API HTTP " + response.status);
+    const payload = await response.json();
+    if (payload.error) throw new Error(payload.error.error_msg || "VK API error");
+    const data = payload.response || {};
+    const native = (data.items || []).map((item) => {
+      const images = item.image || [];
+      const ownerId = Number(item.owner_id || 0);
+      const profile = (data.profiles || []).find((p) => p.id === ownerId);
+      const group = (data.groups || []).find((g) => g.id === Math.abs(ownerId));
+      return {
+        source: "VK Видео", priority: 0,
+        title: clean(item.title) || "Видео без названия",
+        author: clean(group?.name || [profile?.first_name, profile?.last_name].filter(Boolean).join(" ")) || "VK Видео",
+        thumbnail: images.length ? images[images.length - 1].url || "" : "",
+        publishedAt: item.date ? new Date(item.date * 1000).toISOString().slice(0, 10) : "",
+        url: "https://vk.com/video" + ownerId + "_" + item.id,
+      };
+    });
+    if (native.length) return native;
+  }
+  return searchIndexedVideos(q, "vk");
 }
+
 async function searchRutube(q) {
   const attempts = [
     { params: { query: q, page: "1", limit: "20" }, label: "limit=20" },
@@ -35,37 +94,19 @@ async function searchRutube(q) {
     accept: "application/json, text/plain, */*",
     "accept-language": "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7",
     "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-    referer: "https://rutube.ru/",
-    origin: "https://rutube.ru",
+    referer: "https://rutube.ru/", origin: "https://rutube.ru",
   };
   const diagnostics = [];
-  let payload = null;
-  let items = [];
-  let responseStatus = 0;
+  let payload = null, items = [], responseStatus = 0;
   for (const attempt of attempts) {
     const params = new URLSearchParams(attempt.params);
-    const response = await fetch("https://rutube.ru/api/search/video/?" + params, { headers });
+    const response = await fetch("https://rutube.ru/api/search/video/?" + params, { headers, signal: AbortSignal.timeout(9000) });
     responseStatus = response.status;
-    if (!response.ok) {
-      diagnostics.push({ attempt: attempt.label, httpStatus: response.status, error: "HTTP " + response.status });
-      continue;
-    }
+    if (!response.ok) { diagnostics.push({ attempt: attempt.label, httpStatus: response.status }); continue; }
     payload = await response.json();
-    const candidates = [
-      payload?.results,
-      payload?.data?.results,
-      payload?.data?.items,
-      payload?.items,
-      payload?.data,
-      Array.isArray(payload) ? payload : null,
-    ].filter(Array.isArray);
+    const candidates = [payload?.results, payload?.data?.results, payload?.data?.items, payload?.items, payload?.data, Array.isArray(payload) ? payload : null].filter(Array.isArray);
     items = candidates.find((list) => list.length > 0) || candidates[0] || [];
-    diagnostics.push({
-      attempt: attempt.label,
-      httpStatus: response.status,
-      count: Number(payload?.count || 0),
-      rawCount: items.length,
-    });
+    diagnostics.push({ attempt: attempt.label, httpStatus: response.status, count: Number(payload?.count || 0), rawCount: items.length });
     if (items.length) break;
   }
   const normalized = items.map((entry) => {
@@ -85,21 +126,32 @@ async function searchRutube(q) {
       embedUrl: "https://rutube.ru/play/embed/" + encodeURIComponent(String(id)) + "/",
     };
   }).filter(Boolean);
+  if (!normalized.length) {
+    try {
+      const indexed = await searchIndexedVideos(q, "rutube");
+      normalized.push(...indexed);
+      diagnostics.push({ attempt: "public-search-index-fallback", parsedCount: indexed.length });
+    } catch (error) {
+      diagnostics.push({ attempt: "public-search-index-fallback", error: String(error?.message || error) });
+    }
+  }
   normalized.diagnostics = {
     httpStatus: responseStatus,
     payloadKeys: payload && typeof payload === "object" && !Array.isArray(payload) ? Object.keys(payload).slice(0, 20) : [],
-    rawCount: items.length,
-    parsedCount: normalized.length,
-    sampleItemKeys: items[0] && typeof items[0] === "object" ? Object.keys(items[0]).slice(0, 20) : [],
-    attempts: diagnostics,
+    rawCount: items.length, parsedCount: normalized.length, attempts: diagnostics,
   };
   return normalized;
 }
+
+async function searchInstagram(q) {
+  return searchIndexedVideos(q, "instagram");
+}
+
 async function searchYouTube(q) {
   const key = process.env.YOUTUBE_API_KEY;
   if (!key) return [];
   const params = new URLSearchParams({ part: "snippet", type: "video", maxResults: "10", q, key, safeSearch: "strict", videoDuration: "short", order: "relevance" });
-  const response = await fetch("https://www.googleapis.com/youtube/v3/search?" + params);
+  const response = await fetch("https://www.googleapis.com/youtube/v3/search?" + params, { signal: AbortSignal.timeout(9000) });
   if (!response.ok) throw new Error("YouTube API HTTP " + response.status);
   const payload = await response.json();
   if (payload.error) throw new Error(payload.error.message || "YouTube API error");
@@ -114,27 +166,29 @@ async function searchYouTube(q) {
 }
 
 async function run(request) {
-    if (request.method === "OPTIONS") return json(null, 204);
-    if (request.method !== "GET") return json({ results: [], message: "Метод не поддерживается." }, 405);
-    const q = clean(new URL(request.url).searchParams.get("q"));
-    if (q.length < 3 || q.length > 160) return json({ results: [], configuredSources: [], message: "Введите запрос длиной от 3 до 160 символов." }, 400);
-    const configuredSources = ["RUTUBE"];
-    if (process.env.VK_ACCESS_TOKEN) configuredSources.unshift("VK Видео");
-    if (process.env.YOUTUBE_API_KEY) configuredSources.push("YouTube");
-    const jobs = await Promise.allSettled([searchVK(q), searchRutube(q), searchYouTube(q)]);
-    const names = ["VK Видео", "RUTUBE", "YouTube"];
-    const results = jobs.flatMap((job) => job.status === "fulfilled" ? job.value : []);
-    const failedSources = jobs.flatMap((job, index) => job.status === "rejected" ? [names[index]] : []);
-    results.sort((a, b) => a.priority - b.priority || (Date.parse(b.publishedAt || "") || 0) - (Date.parse(a.publishedAt || "") || 0));
-    return json({
-      results: results.slice(0, 30), configuredSources, failedSources,
-      sourceDiagnostics: {
-        rutube: jobs[1].status === "fulfilled" ? jobs[1].value.diagnostics : { error: String(jobs[1].reason?.message || jobs[1].reason) },
-      },
-      missingSources: [!process.env.VK_ACCESS_TOKEN ? "VK Видео (нужен VK_ACCESS_TOKEN на сервере)" : null, !process.env.YOUTUBE_API_KEY ? "YouTube (необязательно)" : null].filter(Boolean),
-      message: results.length ? "" : !process.env.VK_ACCESS_TOKEN ? "RUTUBE не вернул видео. Для полноценного поиска VK добавьте VK_ACCESS_TOKEN в переменные окружения Vercel." : "Источники не вернули видео. Попробуйте изменить запрос.",
-      partialFailure: failedSources.length > 0,
-    });
+  if (request.method === "OPTIONS") return json(null, 204);
+  if (request.method !== "GET") return json({ results: [], message: "Метод не поддерживается." }, 405);
+  const q = clean(new URL(request.url).searchParams.get("q"));
+  if (q.length < 3 || q.length > 160) return json({ results: [], configuredSources: [], message: "Введите запрос длиной от 3 до 160 символов." }, 400);
+  const jobs = await Promise.allSettled([searchVK(q), searchRutube(q), searchYouTube(q), searchInstagram(q)]);
+  const names = ["VK Видео", "RUTUBE", "YouTube", "Instagram"];
+  const results = jobs.flatMap((job) => job.status === "fulfilled" ? job.value : []);
+  const failedSources = jobs.flatMap((job, index) => job.status === "rejected" ? [names[index]] : []);
+  results.sort((a, b) => a.priority - b.priority || (Date.parse(b.publishedAt || "") || 0) - (Date.parse(a.publishedAt || "") || 0));
+  const rutubeDiag = jobs[1].status === "fulfilled" ? jobs[1].value.diagnostics : { error: String(jobs[1].reason?.message || jobs[1].reason) };
+  const configuredSources = ["VK Видео", "RUTUBE", "Instagram"];
+  if (process.env.YOUTUBE_API_KEY) configuredSources.push("YouTube");
+  return json({
+    results: results.slice(0, 40), configuredSources, failedSources,
+    sourceDiagnostics: { rutube: rutubeDiag },
+    missingSources: [
+      !process.env.VK_ACCESS_TOKEN ? "VK API напрямую недоступен без пользовательского токена; включён поиск по публичному индексу" : null,
+      !process.env.YOUTUBE_API_KEY ? "YouTube API не подключён" : null,
+      "Instagram: публичные Reels из поискового индекса; официальный API требует отдельной авторизации и одобрения Meta",
+    ].filter(Boolean),
+    message: results.length ? "" : "Площадки не вернули индексируемые видео по этому запросу. Попробуйте более короткую формулировку или откройте поиск на самой площадке.",
+    partialFailure: failedSources.length > 0,
+  });
 }
 
 export default async function handler(req, res) {
