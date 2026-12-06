@@ -10,6 +10,8 @@ on:
       - "manifest.webmanifest"
       - "sw.js"
       - "scripts/**"
+      - "functions/**"
+      - "netlify/functions/**"
       - "package.json"
       - ".github/workflows/ios-web-app.yml"
 
@@ -40,7 +42,8 @@ jobs:
       - name: Build web app
         run: npm run build
         env:
-          APP_SEARCH_PATH: "./api/search"
+          APP_API_BASE: "https://naydi-reshenie.pages.dev"
+          APP_SEARCH_PATH: "/api/search"
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
         with:
