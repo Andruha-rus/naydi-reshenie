@@ -42,7 +42,7 @@ jobs:
       - name: Build web app
         run: npm run build
         env:
-          APP_API_BASE: ""
+          APP_API_BASE: "https://naydi-reshenie.vercel.app"
           APP_SEARCH_PATH: "/api/search"
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
