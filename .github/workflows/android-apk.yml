@@ -10,7 +10,9 @@ on:
       - "sw.js"
       - "package.json"
       - "capacitor.config.json"
-      - "scripts/**"\n      - "api/**"\n      - "netlify/functions/**"
+      - "scripts/**"
+      - "api/**"
+      - "netlify/functions/**"
       - ".github/workflows/android-apk.yml"
 
 permissions:
@@ -37,10 +39,20 @@ jobs:
       - name: Install dependencies
         run: npm install
 
+      - name: Validate backend configuration
+        env:
+          APP_API_BASE: ${{ vars.APP_API_BASE }}
+        run: |
+          if [ -z "$APP_API_BASE" ]; then
+            echo "::error::Set the GitHub Actions variable APP_API_BASE to the deployed Vercel backend URL before building a searchable APK."
+            exit 1
+          fi
+
       - name: Prepare app assets
         run: npm run build
         env:
-          APP_API_BASE: ${{ vars.APP_API_BASE }}\n          APP_SEARCH_PATH: ${{ vars.APP_SEARCH_PATH }}
+          APP_API_BASE: ${{ vars.APP_API_BASE }}
+          APP_SEARCH_PATH: ${{ vars.APP_SEARCH_PATH }}
 
       - name: Generate Android project
         run: npx cap add android
