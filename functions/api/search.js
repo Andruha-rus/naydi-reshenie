@@ -1,15 +1,94 @@
-import { handler } from "../../netlify/functions/search.mjs";
+const json = (body, status = 200) => new Response(JSON.stringify(body), {
+  status,
+  headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "access-control-allow-origin": "*", "access-control-allow-methods": "GET, OPTIONS" },
+});
+const clean = (value) => String(value ?? "").replace(/[<>]/g, "").trim();
+const first = (...values) => values.find((value) => value !== undefined && value !== null && String(value).trim() !== "");
 
-export async function onRequest({ request }) {
-  const url = new URL(request.url);
-  const event = {
-    httpMethod: request.method,
-    queryStringParameters: Object.fromEntries(url.searchParams.entries()),
-    headers: Object.fromEntries(request.headers.entries()),
-  };
-  const result = await handler(event);
-  return new Response(result.body || "{}", {
-    status: result.statusCode || 200,
-    headers: result.headers || { "content-type": "application/json; charset=utf-8" },
+async function searchVK(q, env) {
+  const token = env.VK_ACCESS_TOKEN;
+  if (!token) return [];
+  const params = new URLSearchParams({ q, count: "20", sort: "2", adult: "0", extended: "1", access_token: token, v: "5.199" });
+  const response = await fetch("https://api.vk.com/method/video.search?" + params);
+  if (!response.ok) throw new Error("VK API HTTP " + response.status);
+  const payload = await response.json();
+  if (payload.error) throw new Error(payload.error.error_msg || "VK API error");
+  const data = payload.response || {};
+  return (data.items || []).map((item) => {
+    const images = item.image || [];
+    const ownerId = Number(item.owner_id || 0);
+    const profile = (data.profiles || []).find((p) => p.id === ownerId);
+    const group = (data.groups || []).find((g) => g.id === Math.abs(ownerId));
+    return {
+      source: "VK Видео", priority: 0,
+      title: clean(item.title) || "Видео без названия",
+      author: clean(group?.name || [profile?.first_name, profile?.last_name].filter(Boolean).join(" ")) || "VK Видео",
+      thumbnail: images.length ? images[images.length - 1].url || "" : "",
+      publishedAt: item.date ? new Date(item.date * 1000).toISOString().slice(0, 10) : "",
+      url: "https://vk.com/video" + ownerId + "_" + item.id,
+    };
+  });
+}
+async function searchRutube(q) {
+  const params = new URLSearchParams({ query: q, page: "1", limit: "20" });
+  const response = await fetch("https://rutube.ru/api/search/video/?" + params, {
+    headers: { accept: "application/json, text/plain, */*", "user-agent": "Mozilla/5.0 (compatible; NaydiReshenie/1.0)", referer: "https://rutube.ru/" },
+  });
+  if (!response.ok) throw new Error("RUTUBE search HTTP " + response.status);
+  const payload = await response.json();
+  const items = Array.isArray(payload.results) ? payload.results : Array.isArray(payload.data) ? payload.data : [];
+  return items.map((entry) => {
+    const item = entry.object || entry.video || entry;
+    const id = first(item.id, item.video_id, item.videoId, entry.id);
+    if (!id) return null;
+    const thumbnail = first(item.thumbnail_url, item.thumbnail, item.picture, item.preview_url, item.image_url, item.cover, item.thumbnails?.[0]?.url, item.thumbnail?.url, item.images?.[0]?.url, "");
+    const published = first(item.publication_ts, item.created_ts, item.created_at, item.published_at);
+    const date = published ? Date.parse(published) : NaN;
+    return {
+      source: "RUTUBE", priority: 1,
+      title: clean(first(item.title, item.name, entry.title)) || "Видео без названия",
+      author: clean(first(item.author?.name, item.author?.title, item.channel?.name, item.channel?.title, item.author_name, item.owner?.name, "RUTUBE")),
+      thumbnail: typeof thumbnail === "string" ? thumbnail : first(thumbnail?.url, ""),
+      publishedAt: Number.isFinite(date) ? new Date(date).toISOString().slice(0, 10) : "",
+      url: "https://rutube.ru/video/" + encodeURIComponent(String(id)) + "/",
+      embedUrl: "https://rutube.ru/play/embed/" + encodeURIComponent(String(id)) + "/",
+    };
+  }).filter(Boolean);
+}
+async function searchYouTube(q, env) {
+  const key = env.YOUTUBE_API_KEY;
+  if (!key) return [];
+  const params = new URLSearchParams({ part: "snippet", type: "video", maxResults: "10", q, key, safeSearch: "strict", videoDuration: "short", order: "relevance" });
+  const response = await fetch("https://www.googleapis.com/youtube/v3/search?" + params);
+  if (!response.ok) throw new Error("YouTube API HTTP " + response.status);
+  const payload = await response.json();
+  if (payload.error) throw new Error(payload.error.message || "YouTube API error");
+  return (payload.items || []).map((item) => ({
+    source: "YouTube", priority: 2,
+    title: clean(item.snippet?.title) || "Видео без названия",
+    author: clean(item.snippet?.channelTitle) || "YouTube",
+    thumbnail: item.snippet?.thumbnails?.medium?.url || item.snippet?.thumbnails?.default?.url || "",
+    publishedAt: item.snippet?.publishedAt ? item.snippet.publishedAt.slice(0, 10) : "",
+    url: "https://www.youtube.com/watch?v=" + encodeURIComponent(item.id?.videoId || ""),
+  }));
+}
+export async function onRequest({ request, env }) {
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { "access-control-allow-origin": "*", "access-control-allow-methods": "GET, OPTIONS", "access-control-allow-headers": "content-type" } });
+  if (request.method !== "GET") return json({ results: [], message: "Метод не поддерживается." }, 405);
+  const q = clean(new URL(request.url).searchParams.get("q"));
+  if (q.length < 3 || q.length > 160) return json({ results: [], configuredSources: [], message: "Введите запрос длиной от 3 до 160 символов." }, 400);
+  const configuredSources = ["RUTUBE"];
+  if (env.VK_ACCESS_TOKEN) configuredSources.unshift("VK Видео");
+  if (env.YOUTUBE_API_KEY) configuredSources.push("YouTube");
+  const jobs = await Promise.allSettled([searchVK(q, env), searchRutube(q), searchYouTube(q, env)]);
+  const names = ["VK Видео", "RUTUBE", "YouTube"];
+  const results = jobs.flatMap((job) => job.status === "fulfilled" ? job.value : []);
+  const failedSources = jobs.flatMap((job, index) => job.status === "rejected" ? [names[index]] : []);
+  results.sort((a, b) => a.priority - b.priority || (Date.parse(b.publishedAt || "") || 0) - (Date.parse(a.publishedAt || "") || 0));
+  return json({
+    results: results.slice(0, 30), configuredSources, failedSources,
+    missingSources: [!env.VK_ACCESS_TOKEN ? "VK Видео (нужен VK_ACCESS_TOKEN на сервере)" : null, !env.YOUTUBE_API_KEY ? "YouTube (необязательно)" : null].filter(Boolean),
+    message: results.length ? "" : !env.VK_ACCESS_TOKEN ? "RUTUBE не вернул видео. Для полноценного поиска VK добавьте VK_ACCESS_TOKEN в секреты Cloudflare Pages." : "Источники не вернули видео. Попробуйте изменить запрос.",
+    partialFailure: failedSources.length > 0,
   });
 }
