@@ -17,7 +17,7 @@ function xmlTag(block, tag) {
 }
 async function searchIndexedVideos(q, provider) {
   const configs = {
-    vk: { source: "VK Видео", domains: ["vk.com/video", "vkvideo.ru/video", "vk.com/clip", "vkvideo.ru/clip"], query: "(site:vk.com/video OR site:vkvideo.ru/video OR site:vk.com/clip OR site:vkvideo.ru/clip)" },
+    vk: { source: "VK Клипы", domains: ["vk.com/clip", "vkvideo.ru/clip"], query: "(site:vk.com/clip OR site:vkvideo.ru/clip)" },
     rutube: { source: "RUTUBE", domains: ["rutube.ru/video/"], query: "site:rutube.ru/video/" },
     instagram: { source: "Instagram", domains: ["instagram.com/reel/"], query: "site:instagram.com/reel/" },
   };
@@ -123,18 +123,19 @@ function normalizeVkWebVideo(video) {
   const images = Array.isArray(video.image) ? video.image : [];
   const thumbnail = images.slice().sort((x, y) => Number(x.width || 0) - Number(y.width || 0)).at(-1)?.url || "";
   const duration = Number(video.duration || 0);
-  if (duration > 180) return null;
+  const isShort = video.type === "short_video" || Boolean(video.short_video_info);
+  if (!isShort || (duration > 0 && duration > 180)) return null;
   const owner = video.owner || video.author || {};
   const author = first(owner.name, owner.title, video.owner_name, video.author_name, "VK Видео");
   const date = Number(video.date || video.created_at || 0);
   return {
-    source: "VK Видео",
+    source: "VK Клипы",
     priority: 0,
     title: clean(video.title) || "Видео без названия",
     author: clean(author),
     thumbnail,
     publishedAt: date > 0 ? new Date(date * 1000).toISOString().slice(0, 10) : "",
-    url: "https://vkvideo.ru/video" + ownerId + "_" + id,
+    url: "https://vkvideo.ru/clip" + ownerId + "_" + id,
     duration,
     discovery: "Анонимный публичный поиск VK Видео",
   };
@@ -165,9 +166,10 @@ async function searchVK(q) {
   const collected = [];
   const seen = new Set();
   const addPage = (page) => {
+    const shortVideos = Array.isArray(page?.videos) ? page.videos : [];
     const catalogVideos = Array.isArray(page?.catalog_videos) ? page.catalog_videos : [];
-    for (const wrapper of catalogVideos) {
-      const video = wrapper?.video;
+    const candidates = shortVideos.concat(catalogVideos.map(wrapper => wrapper?.video).filter(video => video?.type === "short_video" || video?.short_video_info));
+    for (const video of candidates) {
       const item = normalizeVkWebVideo(video);
       if (!item || seen.has(item.url)) continue;
       seen.add(item.url);
@@ -191,6 +193,8 @@ async function searchVK(q) {
     firstWrapperKeys: response?.catalog_videos?.[0] ? Object.keys(response.catalog_videos[0]) : [],
     firstVideoKeys: response?.catalog_videos?.[0]?.video ? Object.keys(response.catalog_videos[0].video).slice(0, 30) : [],
     rawDurations: (response?.catalog_videos || []).slice(0, 12).map(x => Number(x?.video?.duration || 0)),
+    videosCount: Array.isArray(response?.videos) ? response.videos.length : 0,
+    shortVideoTypes: (response?.videos || []).slice(0, 15).map(video => ({ type: video?.type || "", duration: Number(video?.duration || 0), hasShortInfo: Boolean(video?.short_video_info) })),
     normalizedShortCount: collected.length,
   };
   if (collected.length) { collected.diagnostics = diagnostics; return collected; }
@@ -290,7 +294,7 @@ async function run(request) {
   const failedSources = jobs.flatMap((job, index) => job.status === "rejected" ? [names[index]] : []);
   results.sort((a, b) => a.priority - b.priority || (Date.parse(b.publishedAt || "") || 0) - (Date.parse(a.publishedAt || "") || 0));
   const rutubeDiag = jobs[1].status === "fulfilled" ? jobs[1].value.diagnostics : { error: String(jobs[1].reason?.message || jobs[1].reason) };
-  const configuredSources = ["VK Видео", "RUTUBE", "Instagram"];
+  const configuredSources = ["VK Клипы", "RUTUBE", "Instagram"];
   if (process.env.YOUTUBE_API_KEY) configuredSources.push("YouTube");
   return json({
     results: results.slice(0, 40), configuredSources, failedSources,
