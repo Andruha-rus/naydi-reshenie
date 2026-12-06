@@ -36,3 +36,18 @@ Netlify настроен через `netlify.toml`: publish directory — кор
 - iOS-проект и публикационная подпись Apple требуют отдельной настройки Apple Developer и сертификатов; они не считаются готовыми этим Android workflow.
 
 Исходный интерфейс остаётся общим для веб-версии и мобильных сборок. Папки `www/`, `android/` и `ios/` генерируются при сборке и не хранятся в репозитории.
+
+
+## Backend deployment for the native app
+
+The repository includes a Vercel Node.js function at `/api/search` and a readiness endpoint at `/api/health`. Vercel is used as the app's API host; the Android/iOS binaries remain native app deliverables.
+
+Configure these Vercel environment variables:
+- `VK_ACCESS_TOKEN` — user access token authorized for the VK `video.search` method. A service token is not sufficient for this method.
+- `YOUTUBE_API_KEY` — optional YouTube Data API key.
+
+RUTUBE search uses its current public website endpoint and can change or rate-limit requests. The app keeps direct VK and RUTUBE search links available if the API is temporarily unavailable.
+
+After the Vercel project is deployed, set the GitHub Actions repository variable `APP_API_BASE` to the Vercel deployment origin (for example, `https://your-project.vercel.app`). `APP_SEARCH_PATH` defaults to `/api/search`. The Android workflow intentionally refuses to publish a new APK if `APP_API_BASE` is missing, to avoid producing a build whose in-app search cannot connect.
+
+Never commit access tokens or API keys to this repository. Add them only in the hosting provider's encrypted environment-variable settings.
