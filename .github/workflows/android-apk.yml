@@ -42,7 +42,7 @@ jobs:
 
       - name: Check backend configuration
         env:
-          APP_API_BASE: ${{ vars.APP_API_BASE }}
+          APP_API_BASE: ${{ vars.APP_API_BASE || 'https://naydi-reshenie.vercel.app' }}
         run: |
           if [ -z "$APP_API_BASE" ]; then
             echo "::warning::APP_API_BASE is not configured. APK will build for UI testing; online search needs the backend URL."
@@ -53,7 +53,7 @@ jobs:
       - name: Prepare app assets
         run: npm run build
         env:
-          APP_API_BASE: ${{ vars.APP_API_BASE || '' }}
+          APP_API_BASE: ${{ vars.APP_API_BASE || 'https://naydi-reshenie.vercel.app' }}
           APP_SEARCH_PATH: ${{ vars.APP_SEARCH_PATH || '/api/search' }}
 
       - name: Generate Android project
