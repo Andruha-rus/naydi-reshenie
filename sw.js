@@ -1,4 +1,4 @@
-const CACHE = 'naydi-reshenie-v5';
+const CACHE = 'naydi-reshenie-v6';
 const BASE = new URL('./', self.registration.scope).pathname;
 const CORE = [BASE, BASE + 'manifest.webmanifest'];
 
