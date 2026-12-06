@@ -44,6 +44,10 @@ async function searchIndexedVideos(q, provider) {
     const canonical = url.split("?")[0];
     if (output.some(item => item.url === canonical)) return;
     const date = pubDate ? Date.parse(pubDate) : NaN;
+    const durationMatch = (description + " " + title).match(/(?:длительность|duration)\s*:?\s*(\d{1,2}):(\d{2})(?::(\d{2}))?/i);
+    const duration = durationMatch ? (durationMatch[3] ? Number(durationMatch[1]) * 3600 + Number(durationMatch[2]) * 60 + Number(durationMatch[3]) : Number(durationMatch[1]) * 60 + Number(durationMatch[2])) : 0;
+    if (provider === "rutube" && duration > 180) return;
+    if (provider === "rutube" && duration === 0 && !/shorts/i.test(title + " " + description) && !/rutube\.ru\/shorts\//i.test(canonical)) return;
     output.push({
       source: config.source,
       priority: provider === "vk" ? 0 : provider === "rutube" ? 1 : provider === "dzen" ? 2 : provider === "ok" ? 3 : provider === "yappy" ? 4 : provider === "youtube" ? 5 : 6,
@@ -51,6 +55,7 @@ async function searchIndexedVideos(q, provider) {
       author: config.source,
       thumbnail: "",
       publishedAt: Number.isFinite(date) ? new Date(date).toISOString().slice(0, 10) : "",
+      ...(provider === "rutube" ? { duration } : {}),
       url: canonical,
       description: clean(description).slice(0, 240),
       discovery: "Публичный поисковый индекс",
@@ -69,6 +74,21 @@ async function searchIndexedVideos(q, provider) {
       for (const block of blocks) addResult(xmlTag(block, "title"), xmlTag(block, "link"), xmlTag(block, "description"), xmlTag(block, "pubDate"));
     }
   } catch { }
+
+  if (!output.length) {
+    try {
+      const url = "https://yandex.com/search/?" + new URLSearchParams({ text: searchQuery });
+      const response = await fetch(url, {
+        headers: { accept: "text/html,application/xhtml+xml", "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36" },
+        signal: AbortSignal.timeout(4000),
+      });
+      if (response.ok) {
+        const html = await response.text();
+        const matches = [...html.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)];
+        for (const match of matches) addResult(match[2], match[1]);
+      }
+    } catch { }
+  }
 
   if (!output.length) {
     try {
@@ -106,7 +126,7 @@ async function getVkAnonymousToken() {
       referer: "https://vkvideo.ru/",
     },
     body: new URLSearchParams({ client_id: VK_WEB_CLIENT_ID }),
-    signal: AbortSignal.timeout(7000),
+    signal: AbortSignal.timeout(3000),
   });
   if (!response.ok) throw new Error("VK anonymous session HTTP " + response.status);
   const payload = await response.json();
