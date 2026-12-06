@@ -12,6 +12,7 @@ on:
       - "capacitor.config.json"
       - "scripts/**"
       - "api/**"
+      - "functions/**"
       - "netlify/functions/**"
       - ".github/workflows/android-apk.yml"
 
@@ -44,7 +45,7 @@ jobs:
           APP_API_BASE: ${{ vars.APP_API_BASE }}
         run: |
           if [ -z "$APP_API_BASE" ]; then
-            echo "::error::Set the GitHub Actions variable APP_API_BASE to the deployed Netlify site URL before building a searchable APK."
+            echo "::error::Set the GitHub Actions variable APP_API_BASE to the deployed Cloudflare Pages URL before building a searchable APK."
             exit 1
           fi
 
