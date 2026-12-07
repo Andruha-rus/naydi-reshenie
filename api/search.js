@@ -231,6 +231,8 @@ function normalizeVkWebVideo(video) {
     url: "https://vkvideo.ru/clip" + ownerId + "_" + id,
     embedUrl: "https://vk.com/video_ext.php?oid=" + ownerId + "&id=" + id + "&hd=2",
     duration,
+    views: Number(video.views?.count || video.views || video.stats?.views || 0),
+    likes: Number(video.likes?.count || video.likes || video.stats?.likes || 0),
     discovery: "Анонимный публичный поиск VK Видео",
   };
 }
@@ -597,16 +599,44 @@ function relevanceScore(video, query) {
 async function run(request) {
   if (request.method === "OPTIONS") return json(null, 204);
   if (request.method !== "GET") return json({ results: [], message: "Метод не поддерживается." }, 405);
-  const q = clean(new URL(request.url).searchParams.get("q"));
-  if (q.length < 3 || q.length > 160) return json({ results: [], configuredSources: [], message: "Введите запрос длиной от 3 до 160 символов." }, 400);
+  const params = new URL(request.url).searchParams;
+  const mode = params.get("mode") === "feed" ? "feed" : "search";
+  const sort = ["popular", "new", "for-you"].includes(params.get("sort")) ? params.get("sort") : "for-you";
+  const q = clean(params.get("q") || (mode === "feed" ? "лайфхаки" : ""));
+  if (q.length < 3 || q.length > 160) return json({ results: [], message: "Введите запрос длиной от 3 до 160 символов." }, 400);
   const jobs = await Promise.allSettled([searchVK(q), searchRutube(q), searchDzen(q), searchOK(q), searchYappy(q), searchTikTok(q), searchLikee(q), searchSnapchat(q), searchKwai(q), searchTriller(q), searchPeerTube(q), searchYouTube(q), searchInstagram(q)]);
   const names = ["VK Клипы", "RUTUBE", "Дзен", "OK Видео", "Yappy", "TikTok", "Likee", "Snapchat Spotlight", "Kwai", "Triller", "PeerTube", "YouTube", "Instagram Reels"];
-  const results = jobs.flatMap((job) => job.status === "fulfilled" ? job.value : []).map(video => ({ ...video, relevance: relevanceScore(video, q) })).filter(video => video.relevance > 0).sort((a,b) => b.relevance-a.relevance);
+  let results = jobs.flatMap((job) => job.status === "fulfilled" ? job.value : []);
+  if (mode === "feed") {
+    const unique = new Map();
+    for (const video of results) if (video.url && !unique.has(video.url)) unique.set(video.url, video);
+    results = [...unique.values()];
+    const dateOf = video => Date.parse(video.publishedAt || "") || 0;
+    const ageDays = video => Math.max(0, (Date.now() - (dateOf(video) || Date.now() - 30 * 86400000)) / 86400000);
+    const popularity = video => Math.log1p(Number(video.views || 0)) * 0.7 + Math.log1p(Number(video.likes || 0)) * 0.3;
+    if (sort === "new") {
+      results.sort((a, b) => dateOf(b) - dateOf(a) || a.priority - b.priority);
+    } else if (sort === "popular") {
+      const hasStats = results.some(video => popularity(video) > 0);
+      results.sort((a, b) => (hasStats ? popularity(b) - popularity(a) : 0) || ageDays(a) - ageDays(b) || a.priority - b.priority);
+    } else {
+      const daySeed = new Date().toISOString().slice(0, 10);
+      const mix = video => {
+        let hash = 0;
+        const key = daySeed + "|" + q + "|" + (video.url || "");
+        for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) | 0;
+        return Math.max(0, 1 - ageDays(video) / 45) * 0.55 + Math.min(1, popularity(video) / 12) * 0.25 + ((hash >>> 0) / 4294967295) * 0.2;
+      };
+      results.sort((a, b) => mix(b) - mix(a) || a.priority - b.priority);
+    }
+  } else {
+    results = results.map(video => ({ ...video, relevance: relevanceScore(video, q) })).filter(video => video.relevance > 0);
+    results.sort((a, b) => b.relevance - a.relevance || a.priority - b.priority || (Date.parse(b.publishedAt || "") || 0) - (Date.parse(a.publishedAt || "") || 0));
+  }
   const failedSources = jobs.flatMap((job, index) => job.status === "rejected" ? [names[index]] : []);
-  results.sort((a, b) => b.relevance - a.relevance || a.priority - b.priority || (Date.parse(b.publishedAt || "") || 0) - (Date.parse(a.publishedAt || "") || 0));
   return json({
-    results: results.slice(0, 30),
-    message: results.length ? "" : "Точного совпадения пока нет. Попробуйте сократить запрос до ключевых слов — например, «пятно кофе диван».",
+    results: results.slice(0, mode === "feed" ? 36 : 30),
+    message: results.length ? "" : mode === "feed" ? "Для этой темы пока нет роликов." : "Точного совпадения пока нет. Попробуйте сократить запрос до ключевых слов — например, «пятно кофе диван».",
   });
 }
 
