@@ -553,17 +553,32 @@ async function searchYouTube(q) {
 }
 
 const SEARCH_STOP_WORDS = new Set(["как","что","где","когда","чем","для","или","это","при","над","под","без","про","после","перед","свой","мне","вам","его","ее","их","the","and","for","with","from"]);
+function stemRu(word) {
+  let w = String(word || "").toLocaleLowerCase("ru").replace(/ё/g,"е");
+  if (w.length < 5) return w;
+  const endings = [
+    "иями","ями","ами","иями","ового","евому","овыми","евыми","ыми","ими",
+    "ого","его","ому","ему","ыми","ими","ая","яя","ое","ее","ые","ие","ый","ий","ой","ым","им","ом","ем","ую","юю",
+    "аться","яться","иться","ыться","овать","евать","ивать","ывать","ировать",
+    "аться","яться","ешь","ете","ишь","ите","ют","ут","ят","ит","ат","ает","яет","ует","уют","ала","яли","ило","или","ила","или","ать","ять","ить","ыть","еть","ти","ть","чь",
+    "иями","ями","ами","ией","иям","иях","ием","ией","ией","ов","ев","ей","ам","ям","ах","ях","ом","ем","ою","ею","а","я","ы","и","е","у","ю","о"
+  ];
+  for (const ending of endings) {
+    if (w.length - ending.length >= 3 && w.endsWith(ending)) {
+      w = w.slice(0, -ending.length);
+      break;
+    }
+  }
+  return w;
+}
 function searchWords(value) {
   return String(value || "").toLocaleLowerCase("ru").replace(/ё/g,"е").match(/[a-zа-я0-9]{3,}/gi)?.filter(word => !SEARCH_STOP_WORDS.has(word)) || [];
 }
 function wordMatches(queryWord, textWords) {
-  const q = queryWord.toLocaleLowerCase("ru").replace(/ё/g,"е");
+  const q = stemRu(queryWord);
   return textWords.some(word => {
-    const w = word.toLocaleLowerCase("ru").replace(/ё/g,"е");
-    if (w === q) return true;
-    if (q.length >= 6 && w.length >= 6 && q.slice(0,5) === w.slice(0,5)) return true;
-    if (q.length >= 5 && w.length >= 5 && (q.startsWith(w) || w.startsWith(q))) return true;
-    return false;
+    const w = stemRu(word);
+    return w === q || (q.length >= 4 && w.length >= 4 && (q.startsWith(w) || w.startsWith(q)));
   });
 }
 function relevanceScore(video, query) {
@@ -574,7 +589,7 @@ function relevanceScore(video, query) {
   const titleHits = words.filter(word => wordMatches(word, titleWords)).length;
   const matched = words.filter(word => wordMatches(word, titleWords) || wordMatches(word, descWords));
   const phrase = String(video.title || "").toLocaleLowerCase("ru").replace(/ё/g,"е").includes(String(query).toLocaleLowerCase("ru").replace(/ё/g,"е"));
-  const minimum = words.length <= 3 ? words.length : Math.ceil(words.length * 0.75);
+  const minimum = words.length <= 2 ? 1 : Math.ceil(words.length * 0.5);
   if (!phrase && (matched.length < minimum || titleHits < 1)) return 0;
   const coverage = matched.length / words.length;
   return Math.min(1, coverage * 0.72 + (titleHits / words.length) * 0.23 + (phrase ? 0.05 : 0));
