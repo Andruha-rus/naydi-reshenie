@@ -87,6 +87,13 @@ jobs:
           if (!data.results.some(item => item.source === "VK Клипы")) {
             throw new Error("VK returned no short videos for the smoke-test query. Check anonymous VK session/API response.");
           }
+          const feedResponse = await fetch(base + "/api/search?mode=feed&sort=popular&q=" + encodeURIComponent("лайфхаки"));
+          if (!feedResponse.ok) throw new Error("Home feed API HTTP " + feedResponse.status);
+          const feed = await feedResponse.json();
+          if (!Array.isArray(feed.results) || !feed.results.length) {
+            throw new Error("Dynamic home feed returned no videos for the smoke-test topic.");
+          }
+          console.log("Dynamic feed count:", feed.results.length, "top source:", feed.results[0].source, "sort: popular");
           NODE
 
       - name: Generate Android project
